@@ -16,13 +16,10 @@ android {
         versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    signingConfigs {
+    buildTypes {
         getByName("debug") {
-            System.getenv("PODYOM_KEYSTORE_PATH")?.let { path ->
-                storeFile = file(path)
-                storePassword = requireNotNull(System.getenv("PODYOM_KEYSTORE_PASSWORD")) { "Missing keystore password" }
-                keyAlias = requireNotNull(System.getenv("PODYOM_KEY_ALIAS")) { "Missing signing alias" }
-                keyPassword = requireNotNull(System.getenv("PODYOM_KEY_PASSWORD")) { "Missing key password" }
+            if (providers.gradleProperty("podyomUnsignedApk").orNull == "true") {
+                signingConfig = null
             }
         }
     }

@@ -24,7 +24,6 @@ if [[ -n "$old_apk_path" && -f "$old_apk_path" ]]; then
 fi
 apk_bytes=$(stat -c '%s' "$apk_path")
 mode="временный debug-ключ текущего окружения; между GitHub runner ключ не сохраняется"
-if [[ -n "${PODYOM_KEYSTORE_PATH:-}" ]]; then mode="постоянный ключ из защищённых GitHub Secrets / указанного локального хранилища"; fi
 cat > "$report_path/SIGNING.md" <<REPORT
 # Подпись APK 0.6.0
 
@@ -43,7 +42,7 @@ APK или сертификата. Опубликованный APK 0.5.0 был
 Версия 0.6.0 сохраняет applicationId ru.podyom и существующие таблицы Room.
 
 Файлы сертификатов содержат только публичные сведения. Закрытые ключи и пароли
-в артефакт и историю Git не входят. Настройка постоянного ключа описана в MISSIONS_0.6.0.md.
+в артефакт и историю Git не входят. Постоянная подпись выполняется отдельным workflow Persistent APK Signing.
 Проверка ZIP-выравнивания выполнена; это не испытание на физическом 16-КБ устройстве.
 REPORT
 cat "$report_path/SIGNING.md"
