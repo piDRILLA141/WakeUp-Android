@@ -4,26 +4,15 @@
 Он не использует секреты подписи и не запрашивает подтверждение окружения. Для
 постоянной подписи предназначен только **Persistent APK Signing**.
 
-## Разовый шаг для ручного запуска
+## Регистрация ручного workflow
 
 GitHub принимает `workflow_dispatch` только если файл workflow есть в ветке по
-умолчанию. Сейчас это `main`, где нет Android-проекта. После отдельного согласования
-добавьте в `main` **только** `.github/workflows/persistent-apk-signing.yml` в той же
-редакции, что и в `build/downloadable-debug-apk`. Достаточно PR с одним файлом,
-без переноса Android-проекта или смены default branch.
-
-```bash
-git fetch origin refs/heads/main:refs/remotes/origin/main refs/heads/build/downloadable-debug-apk:refs/remotes/origin/build/downloadable-debug-apk
-git switch -c enable-persistent-apk-signing origin/main
-git restore --source=origin/build/downloadable-debug-apk -- .github/workflows/persistent-apk-signing.yml
-git add .github/workflows/persistent-apk-signing.yml
-git commit -m "Register manual persistent APK signing workflow"
-git push -u origin enable-persistent-apk-signing
-```
-
-Создайте PR из этой ветки в `main` и примите его после согласования. Перед слиянием
-проверьте, что PR содержит только указанный файл. Запуск на самой `main` не
-подписывает APK. Задания ограничены репозиторием и веткой `build/downloadable-debug-apk`.
+умолчанию. Регистрация выполнена в [PR №1](https://github.com/piDRILLA141/WakeUp-Android/pull/1).
+При обновлении workflow переносите в `main` только
+`.github/workflows/persistent-apk-signing.yml` отдельным PR. Файл должен совпадать
+с версией в рабочей ветке. Код Android-проекта находится в
+`build/downloadable-debug-apk`, и оба задания выполняются только для запуска
+на этой ветке в исходном репозитории.
 
 ## Секреты окружения
 
@@ -83,7 +72,9 @@ GitHub принимает до 48 КБ на один секрет. Ключ, Bas
 
 Первое задание собирает неподписанный APK и передаёт его вместе с ожидаемой
 контрольной суммой. Подпись выполняется на отдельном GitHub-hosted runner после
-подтверждения окружения. Это задание не делает checkout, не использует кэш и не
+подтверждения окружения. Каждый runner настраивает JDK 21 и Android SDK отдельно.
+Для сборки нужны Android 36 и Build Tools 36.0.0, для подписи достаточно Build Tools 36.0.0.
+Задание подписи не делает checkout, не использует кэш и не
 запускает Gradle. Входной APK проверяется и выравнивается до передачи секретов. Все четыре секрета получает только шаг подписи. Пароли передаются
 `apksigner` через переменные окружения, временный JKS удаляется при выходе, а
 непроверенный APK не загружается. Отсутствующий секрет, неверный пароль или
