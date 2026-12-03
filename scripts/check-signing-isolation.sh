@@ -24,17 +24,22 @@ ruby -ryaml -e '
   abort "Ordinary CI must not reference signing secrets or the protected environment" if
     File.read(".github/workflows/android.yml").match?(/secrets\.PODYOM_|release-signing/)
   steps = sign.fetch("steps")
-  abort "Signing job must not check out code or run Gradle" if steps.any? do |item|
+  unsafe = steps.any? do |item|
     item.fetch("uses", "").include?("actions/checkout") || item.fetch("run", "").match?(/\bgradlew?\b/)
   end
+  abort "Signing job must not check out code or run Gradle" if unsafe
   step = steps.find { |item| item["id"] == "key_sign" }
   expected = %w[PODYOM_KEYSTORE_BASE64 PODYOM_KEYSTORE_PASSWORD PODYOM_KEY_ALIAS PODYOM_KEY_PASSWORD]
   expected.each do |name|
     abort "Incorrect signing secret scope" unless step.fetch("env").fetch(name).include?("secrets.#{name}") &&
       File.read(".github/workflows/persistent-apk-signing.yml").scan("secrets.#{name}").size == 1
   end
-  puts step.fetch("run")
-' > "$tmp/sign.sh"
+  prepare = steps.find { |item| item["id"] == "prepare_input" }
+  abort "APK preparation must be secret-free" if prepare.fetch("env").values.any? { |value| value.include?("secrets.") }
+  File.write(File.join(ARGV.fetch(0), "prepare.sh"), prepare.fetch("run"))
+  File.write(File.join(ARGV.fetch(0), "sign.sh"), step.fetch("run"))
+' "$tmp"
+bash -n "$tmp/prepare.sh"
 bash -n "$tmp/sign.sh"
 
 export RUNNER_TEMP="$tmp/runner"
@@ -77,8 +82,9 @@ echo 'PASS: missing environment secret fails without creating an artifact'
 
 wrong=0000000000000000000000000000000000000000000000000000000000000000
 assert_rejected 'Контрольная сумма переданного APK не совпала' \
-  env UNSIGNED_SHA256="$wrong" bash "$tmp/sign.sh"
+  env UNSIGNED_SHA256="$wrong" bash "$tmp/prepare.sh"
 echo 'PASS: unexpected input checksum is rejected'
+bash "$tmp/prepare.sh"
 
 assert_rejected 'Не удалось подписать APK' \
   env PODYOM_KEY_PASSWORD=invalid-fixture-password bash "$tmp/sign.sh"

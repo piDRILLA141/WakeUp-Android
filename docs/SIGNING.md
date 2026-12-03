@@ -13,7 +13,7 @@ GitHub принимает `workflow_dispatch` только если файл wor
 без переноса Android-проекта или смены default branch.
 
 ```bash
-git fetch origin main build/downloadable-debug-apk
+git fetch origin refs/heads/main:refs/remotes/origin/main refs/heads/build/downloadable-debug-apk:refs/remotes/origin/build/downloadable-debug-apk
 git switch -c enable-persistent-apk-signing origin/main
 git restore --source=origin/build/downloadable-debug-apk -- .github/workflows/persistent-apk-signing.yml
 git add .github/workflows/persistent-apk-signing.yml
@@ -84,7 +84,7 @@ GitHub принимает до 48 КБ на один секрет. Ключ, Bas
 Первое задание собирает неподписанный APK и передаёт его вместе с ожидаемой
 контрольной суммой. Подпись выполняется на отдельном GitHub-hosted runner после
 подтверждения окружения. Это задание не делает checkout, не использует кэш и не
-запускает Gradle. Все четыре секрета получает только шаг подписи. Пароли передаются
+запускает Gradle. Входной APK проверяется и выравнивается до передачи секретов. Все четыре секрета получает только шаг подписи. Пароли передаются
 `apksigner` через переменные окружения, временный JKS удаляется при выходе, а
 непроверенный APK не загружается. Отсутствующий секрет, неверный пароль или
 несовпадение отпечатка останавливают сборку без тестовой подмены.

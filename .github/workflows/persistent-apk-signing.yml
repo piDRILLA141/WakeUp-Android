@@ -66,6 +66,32 @@ jobs:
           path: ${{ runner.temp }}/podyom-unsigned
       - name: Prepare Android signing tools
         run: sdkmanager 'build-tools;36.0.0'
+      - name: Validate and align unsigned APK
+        id: prepare_input
+        shell: bash
+        env:
+          UNSIGNED_SHA256: ${{ needs.build.outputs.unsigned_sha256 }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          input="$RUNNER_TEMP/podyom-unsigned/podyom-unsigned.apk"
+          if [[ ! "$UNSIGNED_SHA256" =~ ^[0-9a-f]{64}$ || ! -f "$input" ]] ||
+              ! printf '%s  %s\n' "$UNSIGNED_SHA256" "$input" | sha256sum --check --status; then
+            echo '::error::Контрольная сумма переданного APK не совпала.'
+            exit 1
+          fi
+          package_info=$("$tools/aapt2" dump badging "$input" | sed -n '1p')
+          if [[ "$package_info" != "package: name='ru.podyom' "* ]]; then
+            echo '::error::APK имеет неожиданный идентификатор приложения.'
+            exit 1
+          fi
+          if "$tools/apksigner" verify "$input" >/dev/null 2>&1; then
+            echo '::error::На подпись передан APK с действующей подписью.'
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/podyom-signing-input"
+          printf '%s\n' "$package_info" > "$RUNNER_TEMP/podyom-signing-input/package.txt"
+          "$tools/zipalign" -P 16 -f 4 "$input" "$RUNNER_TEMP/podyom-signing-input/aligned.apk"
       - name: Sign and verify APK
         id: key_sign
         shell: bash
@@ -95,27 +121,13 @@ jobs:
           fi
           
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          input="$RUNNER_TEMP/podyom-unsigned/podyom-unsigned.apk"
+          prepared="$RUNNER_TEMP/podyom-signing-input"
           output="$RUNNER_TEMP/podyom-persistent-output"
-          if [[ ! -f "$input" ]] || ! printf '%s  %s\n' "$UNSIGNED_SHA256" "$input" | sha256sum --check --status; then
-            echo '::error::Контрольная сумма переданного APK не совпала.'
-            exit 1
-          fi
-          package_info=$("$tools/aapt2" dump badging "$input" | sed -n '1p')
-          if [[ "$package_info" != "package: name='ru.podyom' "* ]]; then
-            echo '::error::APK имеет неожиданный идентификатор приложения.'
-            exit 1
-          fi
-          if "$tools/apksigner" verify "$input" >/dev/null 2>&1; then
-            echo '::error::На подпись передан APK с действующей подписью.'
-            exit 1
-          fi
-          
+
           work=$(mktemp -d "$RUNNER_TEMP/podyom-signing.XXXXXXXX")
           trap 'rm -rf -- "$work"' EXIT
           trap 'exit 130' INT
           trap 'exit 143' TERM
-          "$tools/zipalign" -P 16 -f 4 "$input" "$work/aligned.apk"
           if ! printf '%s' "$PODYOM_KEYSTORE_BASE64" | base64 --decode > "$work/key.jks"; then
             echo '::error::Не удалось декодировать ключ подписи.'
             exit 1
@@ -125,7 +137,7 @@ jobs:
           # Keep passwords out of command-line arguments and provider diagnostics out of logs.
           if ! "$tools/apksigner" sign --ks "$work/key.jks" --ks-type JKS --ks-key-alias "$PODYOM_KEY_ALIAS" \
             --ks-pass env:PODYOM_KEYSTORE_PASSWORD --key-pass env:PODYOM_KEY_PASSWORD \
-            --v4-signing-enabled false --out "$work/podyom-persistent.apk" "$work/aligned.apk" >/dev/null 2>&1; then
+            --v4-signing-enabled false --out "$work/podyom-persistent.apk" "$prepared/aligned.apk" >/dev/null 2>&1; then
             echo '::error::Не удалось подписать APK. Проверьте конфигурацию секретов в release-signing.'
             exit 1
           fi
@@ -148,7 +160,8 @@ jobs:
           {
             printf '# Постоянная подпись APK\n\n'
             printf 'Git-коммит %s\n\n' "$GITHUB_SHA"
-            printf '%s\n\n' "$package_info"
+            cat "$prepared/package.txt"
+            printf '\n'
             printf 'SHA-256 сертификата %s\n\n' "$expected"
             printf 'SHA-256 исходного APK %s\n\n' "$UNSIGNED_SHA256"
             printf 'Верификация apksigner и проверка выравнивания прошли.\n'
