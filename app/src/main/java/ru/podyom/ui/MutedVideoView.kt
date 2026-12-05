@@ -32,13 +32,16 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
                 decoder.setSurface(surface)
                 decoder.setVolume(0f, 0f)
                 decoder.isLooping = true
-                decoder.setOnErrorListener { _, _, _ -> post { if (!closed) unavailable() }; true }
-                decoder.setOnPreparedListener {
-                    if (!closed) {
-                        val w = it.videoWidth
-                        val h = it.videoHeight
+                decoder.setOnErrorListener { _, _, _ -> reportFailure(); true }
+                decoder.setOnPreparedListener { prepared ->
+                    if (closed || player !== prepared) return@setOnPreparedListener
+                    try {
+                        val w = prepared.videoWidth
+                        val h = prepared.videoHeight
                         post { videoWidth = w; videoHeight = h; resize() }
-                        it.start()
+                        prepared.start()
+                    } catch (_: IllegalStateException) {
+                        reportFailure()
                     }
                 }
                 context.contentResolver.openAssetFileDescriptor(uri, "r", cancellation)!!.use { file ->
@@ -46,9 +49,19 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
                     else decoder.setDataSource(file.fileDescriptor, file.startOffset, file.declaredLength)
                 }
                 if (!closed) decoder.prepareAsync()
-            } catch (_: Exception) { post { if (!closed) unavailable() } }
+            } catch (_: Exception) { reportFailure() }
             finally { surface.release() }
         }
+    }
+
+    private fun reportFailure() {
+        post { if (!closed) unavailable() }
+    }
+
+    private fun releaseDecoder() {
+        val decoder = player
+        player = null
+        decoder?.release()
     }
 
     private fun resize() {
@@ -63,13 +76,13 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         if (closed) return true
-        handler.post { player?.release(); player = null; texture.release() }
+        handler.post { try { releaseDecoder() } finally { texture.release() } }
         return false
     }
     fun close() {
         if (closed) return
         closed = true
         cancellation.cancel()
-        handler.post { player?.release(); player = null; worker.quitSafely() }
+        handler.post { try { releaseDecoder() } finally { worker.quitSafely() } }
     }
 }

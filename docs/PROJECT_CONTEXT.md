@@ -51,11 +51,8 @@ compile/target SDK 36, Gradle 8.13, JDK 21. Владелец утвердил д
 
 ## Подтверждённые проверки и оставшаяся работа
 
-- Этап C проверен на коммите [433621e](https://github.com/piDRILLA141/WakeUp-Android/commit/433621eb2eb6c24e8235d06c29dcb26315443cd6).
-  На коммите [07521f7](https://github.com/piDRILLA141/WakeUp-Android/commit/07521f75c025c6a599ad551c9c4ec2bcce0ea282)
-  CI подтвердил 58 Kotlin/JUnit, 55 Robolectric/Compose, 8 инструментальных на Android 16
-  и 8 на Android 11. Lint сообщил 0 ошибок и 26 предупреждений. Подпись проверена
-  одноразовым JKS. [Запуск CI](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47118620731).
+- Интеграционный прогон 0.7.0 прошёл 138 проверок — 60 Kotlin/JUnit, 58 Robolectric/Compose, по 10 инструментальных на эмуляторах Android 16 и 11. Lint сообщил 0 ошибок и 29 предупреждений. Архив содержит 39 снимков. Debug APK — 70 967 408 байт против 70 745 648 у 0.6.0. [CI этапа D](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47536221311).
+- База 0.6.0 прошла 129 автоматических проверок. [CI этапа C](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47135288128).
 - Владелец подтвердил открытие Wake Up Check из уведомления на iQOO на этапе A.
   Объединённый физический прогон запланирован для закрытой беты на iQOO 15R
   с Android 16 / OriginOS и по возможности на других телефонах. В приоритете
@@ -63,13 +60,6 @@ compile/target SDK 36, Gradle 8.13, JDK 21. Владелец утвердил д
   параллельные звонки, Bluetooth/аудиофокус, разрешения, большие шрифты и обновление
   поверх сборки с той же подписью. Ручная установка каждой промежуточной версии
   не требуется.
-- Первая попытка постоянной подписи остановилась на `sdkmanager: command not found`
-  в задании сборки. Настройка SDK добавлена на оба runner. Контрольный запуск
-  подтвердил сборку неподписанного APK, его передачу на отдельный runner и подпись
-  одноразовым JKS с проверкой SHA-256, сертификата и выравнивания.
-  [Первый запуск](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47127752973) ·
-  [Контрольная сборка](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47132893434) ·
-  [CI рабочей ветки](https://github.com/piDRILLA141/WakeUp-Android/actions/workflows/android.yml?query=branch%3Abuild%2Fdownloadable-debug-apk).
 - Постоянная подпись 0.6.0 завершена. [Сборка](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47135348219).
   Публикация, настройки защиты, ключи, разрушительные операции и изменение концепции
   требуют отдельного согласования.
