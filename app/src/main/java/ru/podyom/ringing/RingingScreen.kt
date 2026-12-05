@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import ru.podyom.app
 import ru.podyom.core.*
 import ru.podyom.missions.*
 import ru.podyom.ui.*
@@ -59,90 +60,100 @@ import java.time.format.DateTimeFormatter
             }
         }
     }
+    val clockTime by produceState(LocalTime.now()) {
+        while (true) {
+            value = LocalTime.now()
+            delay(60_000L - Math.floorMod(System.currentTimeMillis(), 60_000L))
+        }
+    }
     BackHandler {onClose()} // Leaving the screen never changes the durable state.
-    Surface(Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) {
-        val cameraMission = run?.state == RunState.MISSION_RUNNING && run.mission.kind in setOf(MissionKind.PHOTO, MissionKind.QR)
-        val activeVideo = private?.takeIf { it.videoUri.isNotEmpty() && !cameraMission &&
-            (run?.sounding == true || run?.state == RunState.WAKE_CHECK_ACTIVE) }
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) { DawnLandscape() }
-        activeVideo?.let { AlarmVideo(it, Modifier.matchParentSize()) }
-        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Spacer(Modifier.height(if (route == null) 64.dp else 12.dp))
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .92f), MaterialTheme.shapes.large)
-            .padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) foreground@{
-        Text("ПОДЪЁМ",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelLarge)
-        Text(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")),style=MaterialTheme.typography.displayLarge)
-        if (route != null) {
-            when (checkPage(route.key, loaded, now)) {
-                CheckPage.ACTIVE -> if (run != null) {
-                    ru.podyom.wakecheck.WakeCheckPanel(run, { vm.confirm(route.key, it) },
-                        { emergency = true }, busy = confirming == route.key)
-                    if (message.isNotBlank()) Text(message)
-                }
-                CheckPage.LOADING -> Text("Загрузка проверки…")
-                CheckPage.CONFIRMED -> Text(ru.podyom.wakecheck.wakeConfirmedText(run?.cancelledBackups ?: 0), style = MaterialTheme.typography.headlineMedium)
-                CheckPage.EXPIRED -> Text("Время подтверждения истекло")
-                CheckPage.RE_RING -> {
-                    Text("Время проверки истекло. Будильник звонит снова.")
-                    Button(onClick = { openRing(id) }) { Text("Открыть повторный звонок") }
-                }
-                CheckPage.CANCELLED -> Text("Проверка отменена")
-                CheckPage.MISSING -> Text("Проверка не найдена")
-                CheckPage.CHANGED -> Text("Это уведомление больше не относится к текущей проверке")
-            }
-            if (checkPage(route.key, loaded, now) != CheckPage.ACTIVE) {
-                TextButton(onClick = onClose) { Text("Закрыть экран") }
-            }
-            return@foreground
-        }
-        Text(private?.title?:"Пора встречать утро",style=MaterialTheme.typography.headlineMedium)
-        if(run==null) {Text(if (loaded == null) "Загрузка состояния…" else "Событие не найдено"); TextButton(onClick=onClose) {Text("Закрыть экран")};return@foreground}
-        if(private==null) {
-            Text("После перезагрузки разблокируйте телефон для доступа к вашей фразе, коду и мелодии.")
-            Button(onClick={context.getSystemService(KeyguardManager::class.java).requestDismissKeyguard(context as ComponentActivity,object:KeyguardManager.KeyguardDismissCallback(){ override fun onDismissSucceeded(){unlockRevision++} })}) {Text("Разблокировать")}
-        }
-        when(run.state) {
-            RunState.RINGING,RunState.RE_RINGING -> {
-                Text(if(run.plan.quick) "Быстрый будильник · время вышло" else if(run.state==RunState.RE_RINGING) "Проверка осталась без ответа. Давай попробуем ещё раз." else "${run.plan.missions.size} заданий для бодрого старта")
-                if(run.plan.quick) Button(onClick={vm.dismissQuick(id)},modifier=Modifier.fillMaxWidth().heightIn(min=60.dp)) {Text("Выключить будильник")}
-                else Button(onClick={vm.start(id)},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {Text("Начать задание")}
-            }
-            RunState.MISSION_RUNNING -> {
-                Text("Задание ${run.missionIndex+1} из ${run.plan.missions.size} · ${run.mission.kind.title}",style=MaterialTheme.typography.titleLarge)
-                LinearProgressIndicator(progress={run.progress.toFloat()/run.mission.count},modifier=Modifier.fillMaxWidth())
-                Text("Выполнено ${run.progress} из ${run.mission.count}")
-                if (run.mission.kind == MissionKind.PHOTO) {
-                    val photoId = private?.photoId
-                    val reference by produceState<ru.podyom.data.PhotoReference?>(null, photoId, unlockRevision) {
-                        value = vm.photo(photoId)
+    Surface(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+            val cameraMission = run?.state == RunState.MISSION_RUNNING && run.mission.kind in setOf(MissionKind.PHOTO, MissionKind.QR)
+            val activeVideo = private?.takeIf { it.videoUri.isNotEmpty() && !cameraMission &&
+                (run?.sounding == true || run?.state == RunState.WAKE_CHECK_ACTIVE) }
+            Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) { DawnLandscape() }
+            activeVideo?.let { AlarmVideo(it, Modifier.matchParentSize()) }
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                Spacer(Modifier.height(if (route == null) 64.dp else 12.dp))
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .92f), MaterialTheme.shapes.large)
+                    .padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) foreground@{
+                    Text("ПОДЪЁМ",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelLarge)
+                    Text(clockTime.format(DateTimeFormatter.ofPattern("HH:mm")),style=MaterialTheme.typography.displayLarge)
+                    if (route != null) {
+                        when (checkPage(route.key, loaded, now)) {
+                            CheckPage.ACTIVE -> if (run != null) {
+                                ru.podyom.wakecheck.WakeCheckPanel(run, { vm.confirm(route.key, it) },
+                                    { emergency = true }, busy = confirming == route.key)
+                                if (message.isNotBlank()) Text(message)
+                            }
+                            CheckPage.LOADING -> Text("Загрузка проверки…")
+                            CheckPage.CONFIRMED -> Text(ru.podyom.wakecheck.wakeConfirmedText(run?.cancelledBackups ?: 0), style = MaterialTheme.typography.headlineMedium)
+                            CheckPage.EXPIRED -> Text("Время подтверждения истекло")
+                            CheckPage.RE_RING -> {
+                                Text("Время проверки истекло. Будильник звонит снова.")
+                                Button(onClick = { openRing(id) }) { Text("Открыть повторный звонок") }
+                            }
+                            CheckPage.CANCELLED -> Text("Проверка отменена")
+                            CheckPage.MISSING -> Text("Проверка не найдена")
+                            CheckPage.CHANGED -> Text("Это уведомление больше не относится к текущей проверке")
+                        }
+                        if (checkPage(route.key, loaded, now) != CheckPage.ACTIVE) {
+                            TextButton(onClick = onClose) { Text("Закрыть экран") }
+                        }
+                        return@foreground
                     }
-                    PhotoMission(reference, { vm.photoMatched(id, run.version, photoId) }, { vm.fallback(id) }, { vm.cameraError(id) })
-                } else {
-                    MissionPanel(run.mission, Missions.challengeSeed(run), private,
-                        onAnswer = { vm.answer(id, run.version, it) },
-                        onMovement = { vm.movement(id, run.missionIndex, run.cycle, run.mission.kind, it) },
-                        fallback = { vm.fallback(id) })
+                    Text(private?.title?:"Пора встречать утро",style=MaterialTheme.typography.headlineMedium)
+                    if(run==null) {Text(if (loaded == null) "Загрузка состояния…" else "Событие не найдено"); TextButton(onClick=onClose) {Text("Закрыть экран")};return@foreground}
+                    if (private == null && !context.app.unlocked) {
+                        Text("После перезагрузки разблокируйте телефон для доступа к вашей фразе, коду и мелодии.")
+                        Button(onClick={context.getSystemService(KeyguardManager::class.java).requestDismissKeyguard(context as ComponentActivity,object:KeyguardManager.KeyguardDismissCallback(){ override fun onDismissSucceeded(){unlockRevision++} })}) {Text("Разблокировать")}
+                    }
+                    when(run.state) {
+                        RunState.RINGING,RunState.RE_RINGING -> {
+                            Text(if(run.plan.quick) "Быстрый будильник · время вышло" else if(run.state==RunState.RE_RINGING) "Проверка осталась без ответа. Давай попробуем ещё раз." else "${run.plan.missions.size} заданий для бодрого старта")
+                            if(run.plan.quick) Button(onClick={vm.dismissQuick(id)},modifier=Modifier.fillMaxWidth().heightIn(min=60.dp)) {Text("Выключить будильник")}
+                            else Button(onClick={vm.start(id)},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {Text("Начать задание")}
+                        }
+                        RunState.MISSION_RUNNING -> {
+                            Text("Задание ${run.missionIndex+1} из ${run.plan.missions.size} · ${run.mission.kind.title}",style=MaterialTheme.typography.titleLarge)
+                            LinearProgressIndicator(progress={run.progress.toFloat()/run.mission.count},modifier=Modifier.fillMaxWidth())
+                            Text("Выполнено ${run.progress} из ${run.mission.count}")
+                            if (run.mission.kind == MissionKind.PHOTO) {
+                                val photoId = private?.photoId
+                                val reference by produceState<ru.podyom.data.PhotoReference?>(null, photoId, unlockRevision) {
+                                    value = vm.photo(photoId)
+                                }
+                                PhotoMission(reference, { vm.photoMatched(id, run.version, photoId) }, { vm.fallback(id) }, { vm.cameraError(id) })
+                            } else {
+                                MissionPanel(run.mission, Missions.challengeSeed(run), private,
+                                    onAnswer = { vm.answer(id, run.version, it) },
+                                    onMovement = { vm.movement(id, run.missionIndex, run.cycle, run.mission.kind, it) },
+                                    fallback = { vm.fallback(id) })
+                            }
+                        }
+                        RunState.WAITING_WAKE_CHECK -> {Text("Проверка впереди",style=MaterialTheme.typography.headlineSmall);Text("Вернёмся через ${duration(run.eventAt-now)}. Можно закрыть приложение — проверка сохранена в системном расписании.");OutlinedButton(onClick=onClose){Text("Продолжить утро")}}
+                        RunState.WAKE_CHECK_ACTIVE -> {
+                            ru.podyom.wakecheck.WakeCheckPanel(run,{answer->vm.confirm(run.checkKey,answer)},{emergency=true}, busy = confirming == run.checkKey)
+                        }
+                        RunState.SNOOZED -> {Text("Сигнал отложен на ${duration(run.eventAt-now)}");OutlinedButton(onClick=onClose){Text("Закрыть экран")}}
+                        RunState.COMPLETED,RunState.CANCELLED -> {Text(if(run.state==RunState.COMPLETED) "Хорошего тебе дня" else "Этот звонок завершён",style=MaterialTheme.typography.headlineLarge);if (run.cancelledBackups > 0) Text(ru.podyom.wakecheck.wakeConfirmedText(run.cancelledBackups)); Text("Следующее регулярное срабатывание остаётся в расписании.");Button(onClick=onClose){Text("Готово")}}
+                        RunState.MISSED -> { Text("Будильник пропущен"); Button(onClick=onClose) { Text("Закрыть экран") } }
+                        RunState.SCHEDULED -> Text("Будильник запланирован на ${date(run.eventAt)}")
+                    }
+                    if (run.sounding && queue.size > 1) {
+                        Text("Незавершённых звонков: ${queue.size}", style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { queuedConfirmation = queue.map { it.id } }) {
+                            Text("Завершить текущие звонки")
+                        }
+                    }
+                    if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.error)
+                    if(run.sounding && run.snoozes<run.plan.snoozeLimit) OutlinedButton(onClick={vm.snooze(id)},modifier=Modifier.fillMaxWidth()) {Text("Отложить · ${run.plan.snoozeSeconds/60} мин (${run.plan.snoozeLimit-run.snoozes} осталось)")}
+                    if(!run.terminal) TextButton(onClick={emergency=true}) {Text("Не могу выполнить · аварийное завершение")}
                 }
             }
-            RunState.WAITING_WAKE_CHECK -> {Text("Проверка впереди",style=MaterialTheme.typography.headlineSmall);Text("Вернёмся через ${duration(run.eventAt-now)}. Можно закрыть приложение — проверка сохранена в системном расписании.");OutlinedButton(onClick=onClose){Text("Продолжить утро")}}
-            RunState.WAKE_CHECK_ACTIVE -> {
-                ru.podyom.wakecheck.WakeCheckPanel(run,{answer->vm.confirm(run.checkKey,answer)},{emergency=true}, busy = confirming == run.checkKey)
-            }
-            RunState.SNOOZED -> {Text("Сигнал отложен на ${duration(run.eventAt-now)}");OutlinedButton(onClick=onClose){Text("Закрыть экран")}}
-            RunState.COMPLETED,RunState.CANCELLED -> {Text(if(run.state==RunState.COMPLETED) "Хорошего тебе дня" else "Этот звонок завершён",style=MaterialTheme.typography.headlineLarge);if (run.cancelledBackups > 0) Text(ru.podyom.wakecheck.wakeConfirmedText(run.cancelledBackups)); Text("Следующее регулярное срабатывание остаётся в расписании.");Button(onClick=onClose){Text("Готово")}}
-            RunState.MISSED -> { Text("Будильник пропущен"); Button(onClick=onClose) { Text("Закрыть экран") } }
-            RunState.SCHEDULED -> Text("Будильник запланирован на ${date(run.eventAt)}")
         }
-        if (run.sounding && queue.size > 1) {
-            Text("Незавершённых звонков: ${queue.size}", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { queuedConfirmation = queue.map { it.id } }) {
-                Text("Завершить текущие звонки")
-            }
-        }
-        if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.error)
-        if(run.sounding && run.snoozes<run.plan.snoozeLimit) OutlinedButton(onClick={vm.snooze(id)},modifier=Modifier.fillMaxWidth()) {Text("Отложить · ${run.plan.snoozeSeconds/60} мин (${run.plan.snoozeLimit-run.snoozes} осталось)")}
-        if(!run.terminal) TextButton(onClick={emergency=true}) {Text("Не могу выполнить · аварийное завершение")}
-    } } } }
+    }
     if (route == null && run?.state != RunState.WAKE_CHECK_ACTIVE) {
         ru.podyom.wakecheck.ActiveWakeCheckHost(runs, vm::confirm, vm::cancelCheck, excludeId = id, confirming = confirming)
     }

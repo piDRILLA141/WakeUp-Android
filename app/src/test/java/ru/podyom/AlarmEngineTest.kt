@@ -12,6 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import ru.podyom.ui.readableVideo
 import ru.podyom.alarm.AlarmEngine
 import ru.podyom.core.*
 import ru.podyom.data.*
@@ -92,10 +93,17 @@ class AlarmEngineTest {
         assertEquals("original",engine.profile(first.plan.privateKey)!!.qr)
     }
     @Test fun directBootDoesNotReadCredentialStorage() = runBlocking {
-        engine.save(plan(),PrivateAlarm(title="Private",qr="secret"),clock+1000)
+        val video = "content://documents/video-from-owner"
+        val uri = android.net.Uri.parse(video)
+        app.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        assertEquals(uri, app.readableVideo(video))
+        engine.save(plan(),PrivateAlarm(title="Private",qr="secret", videoUri=video),clock+1000)
         Shadows.shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(false)
         assertNull(engine.profile(runs().single().plan.privateKey))
-        assertFalse(app.runtime.dao().runs().single().json.contains("secret"))
+        assertNull(app.readableVideo(video))
+        val runtime = app.runtime.dao().runs().single().json
+        assertFalse(runtime.contains("secret"))
+        assertFalse(runtime.contains(video))
         engine.restore()
         Shadows.shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(true)
     }

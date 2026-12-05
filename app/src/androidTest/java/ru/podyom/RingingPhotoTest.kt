@@ -36,7 +36,7 @@ class RingingPhotoTest {
                     compose.waitUntil(10_000) { compose.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
                 }
                 waitForText("Начать задание")
-                compose.onNodeWithText("Начать задание").performClick()
+                compose.onNodeWithText("Начать задание").performScrollTo().assertIsDisplayed().performClick()
                 waitForText("Заменить математикой")
                 scenario.recreate()
                 waitForText("Заменить математикой")

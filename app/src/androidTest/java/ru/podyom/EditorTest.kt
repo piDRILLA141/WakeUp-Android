@@ -20,8 +20,9 @@ class EditorTest {
         var saved: AlarmPlan? = null
         compose.setContent { PodyomTheme { AlarmEditor(AlarmPlan("test"),PrivateAlarm(),{}, {plan,_->saved=plan}) } }
         compose.onNodeWithText("Время · ЧЧ:ММ").performTextReplacement("06:45")
+        compose.onNodeWithText("Время · ЧЧ:ММ").assertTextContains("06:45").performImeAction()
         compose.runOnIdle { assertNull(saved) }
-        compose.onNodeWithText("Сохранить будильник").performClick()
+        compose.onNodeWithText("Сохранить будильник").assertIsDisplayed().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.runOnIdle {assertEquals(6,saved!!.hour);assertEquals(45,saved!!.minute)}
     }
     @SdkSuppress(minSdkVersion = 29)

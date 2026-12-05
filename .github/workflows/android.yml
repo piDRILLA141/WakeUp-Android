@@ -157,8 +157,9 @@ jobs:
       - name: Check generated screenshots
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: |
-          for screen in home-small groups-expanded editor-small-large-font mission-settings photo-mission-permission photo-task-fallback melodies ringing ringing-task wake-check-activity settings diagnostics sleep practice; do
+          for screen in home-small groups-expanded editor-small-large-font mission-settings photo-mission-permission photo-task-fallback melodies ringing ringing-task wake-check-activity settings diagnostics sleep practice statistics first-launch common-media; do
             test -s "app/build/reports/screenshots/$screen.png"
+            test -s "app/build/reports/screenshots/$screen-light.png"
           done
       - name: Upload synthetic screenshots
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}

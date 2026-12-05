@@ -131,10 +131,10 @@ import java.util.UUID
         LazyColumn(state = pageScroll, modifier = Modifier.fillMaxSize().padding(padding).imePadding().testTag("home-content"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (readiness) {
                 item { DawnLandscape(); Text("Повторно не засну", style = MaterialTheme.typography.headlineMedium); Text("После задания будильник ещё раз спросит, проснулись ли вы. Если пропустить проверку, сигнал повторится.") }
+                item { OutlinedButton(onClick = { readiness = false; vm.seen() }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к будильникам") } }
                 item { Readiness() }
                 item { ru.podyom.permissions.ScheduleDiagnostics(runs, rows) }
                 item { Button(onClick = { vm.test() }, modifier = Modifier.fillMaxWidth()) { Text("Проверить будильник через 10 секунд") } }
-                item { OutlinedButton(onClick = { readiness = false; vm.seen() }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к будильникам") } }
             } else when(tab) {
                 0 -> {
                     item {
@@ -142,9 +142,16 @@ import java.util.UUID
                         val nearest = runs.filter { it.state in setOf(RunState.SCHEDULED, RunState.SNOOZED) &&
                             it.eventAt > calendarNow.longValue && it.id !in failed }.minByOrNull { it.eventAt }
                         Card {
-                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                                 Text("Подъём", style = MaterialTheme.typography.headlineLarge)
-                                Text(if (nearest != null && context.app.scheduler.allowed()) "Ближайший звонок · ${date(nearest.eventAt)}" else "Нет предстоящих звонков")
+                                if (nearest != null && context.app.scheduler.allowed()) {
+                                    val local = Instant.ofEpochMilli(nearest.eventAt).atZone(ZoneId.systemDefault())
+                                    val locale = java.util.Locale.forLanguageTag("ru")
+                                    Text("Ближайший звонок · " + local.format(DateTimeFormatter.ofPattern("EEE, d MMM", locale)),
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    Text(local.format(DateTimeFormatter.ofPattern(if (settings.clock24) "HH:mm" else "hh:mm a", locale)),
+                                        style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+                                } else Text("Нет предстоящих звонков")
                             }
                             DawnLandscape()
                         }
@@ -171,7 +178,8 @@ import java.util.UUID
                     if (readinessProblems.isNotEmpty()) item {
                         OutlinedCard(onClick = { readiness = true }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Text("Проверьте готовность", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium)
-                            Text(readinessProblems.joinToString("\n")); Text("Открыть проверку", color = MaterialTheme.colorScheme.primary)
+                            Text(readinessProblems.first(), style = MaterialTheme.typography.bodyMedium)
+                            Text("Открыть проверку · ${readinessProblems.size}", color = MaterialTheme.colorScheme.primary)
                         } }
                     }
                     val diagnostics = rows.filter { it.diagnostic.isNotEmpty() }
@@ -260,8 +268,8 @@ import java.util.UUID
                     item { Text("Запись микрофона и определение фаз сна не используются.", style = MaterialTheme.typography.bodySmall) }
                 }
                 2 -> {
-                    item { OutlinedButton(onClick = { tab = 1 }) { Text("Сон") } }
                     item { Text("Твои пробуждения", style = MaterialTheme.typography.headlineLarge) }
+                    item { OutlinedButton(onClick = { tab = 1 }) { Text("Сон") } }
                     item { var days by rememberSaveable { mutableIntStateOf(7) }; Row { listOf(7,30).forEach { n -> FilterChip(selected = days == n, onClick = { days=n }, label = { Text("$n дней") }, modifier = Modifier.padding(end=8.dp)) } }; val recent = runs.filter { it.firedAt >= calendarNow.longValue - days*86400000L && it.firedAt > 0 }; StatsCard(recent); MiniBars((days-1 downTo 0).map { back -> val d = LocalDate.now().minusDays(back.toLong()); recent.count { Instant.ofEpochMilli(it.firedAt).atZone(ZoneId.systemDefault()).toLocalDate() == d }.toFloat() }) }
                     item { ru.podyom.statistics.WakeCalendar(runs) }
                     item { Text("История пробуждений", style = MaterialTheme.typography.titleLarge); if (runs.none { it.firedAt > 0 || it.terminal }) Text("Здесь появятся завершённые звонки") }
@@ -297,7 +305,7 @@ import java.util.UUID
                     item { Button(onClick = { readiness = true }, modifier = Modifier.fillMaxWidth()) { Text("Проверка разрешений") } }
                     item { OutlinedButton(onClick = { vm.test() }, modifier = Modifier.fillMaxWidth()) { Text("Будильник через 10 секунд") } }
                     if(BuildConfig.DEBUG) item { OutlinedButton(onClick = { vm.test(true) }, modifier = Modifier.fillMaxWidth()) { Text("Тест Wake Up Check · 10 / 10 секунд") } }
-                    item { OutlinedButton(onClick = { export.launch("podyom-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text("Экспорт будильников") }; OutlinedButton(onClick = { import.launch(arrayOf("application/json", "text/plain")) }, modifier = Modifier.fillMaxWidth()) { Text("Импорт будильников") }; Text("Импорт добавляет выключенные копии. Файлы мелодий и фотоэталоны нужно выбрать заново.", style = MaterialTheme.typography.bodySmall) }
+                    item { OutlinedButton(onClick = { export.launch("podyom-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text("Экспорт будильников") }; OutlinedButton(onClick = { import.launch(arrayOf("application/json", "text/plain")) }, modifier = Modifier.fillMaxWidth()) { Text("Импорт будильников") }; Text("Импорт добавляет выключенные копии. После переноса выберите файлы мелодий и видео и снимите фотоэталоны заново.", style = MaterialTheme.typography.bodySmall) }
                     item { TextButton(onClick = { confirm = "Удалить историю пробуждений и сна? Активные события сохранятся." to vm::clearHistory }) { Text("Очистить историю") } }
                     item { Text("Подъём ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleLarge); Text("Бесплатно. Без рекламы, аккаунтов и интернета.\nФотоэталоны хранятся на телефоне. Приседания и анализ звуков сна отложены.", style = MaterialTheme.typography.bodySmall) }
                 }
