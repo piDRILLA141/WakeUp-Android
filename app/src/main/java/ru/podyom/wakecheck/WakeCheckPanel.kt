@@ -1,6 +1,10 @@
 package ru.podyom.wakecheck
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.ui.platform.LocalContext
+import ru.podyom.app
+import ru.podyom.ui.AlarmVideo
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,13 +48,18 @@ fun remainingText(deadline:Long,now:Long):String {
     var emergency by rememberSaveable(run.id, run.cycle, run.checkIndex){mutableStateOf(false)}
     var phrase by rememberSaveable(run.id, run.cycle, run.checkIndex){mutableStateOf("")}
     var answerError by rememberSaveable(run.id,run.checkIndex,run.cycle){mutableStateOf(false)}
-    AlertDialog(onDismissRequest={},confirmButton={},text={Column(Modifier.verticalScroll(rememberScrollState())) {
+    val app = LocalContext.current.app
+    val profile by produceState<PrivateAlarm?>(null, run.plan.privateKey) { value = app.engine.profile(run.plan.privateKey) }
+    AlertDialog(onDismissRequest={},confirmButton={},text={Box {
+        profile?.let { AlarmVideo(it, Modifier.matchParentSize()) }
+        Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .92f))
+            .verticalScroll(rememberScrollState()).padding(8.dp)) {
         WakeCheckPanel(run,{answer->
             if(run.plan.strictCheck && answer.toIntOrNull()!=Missions.math(run.seed+run.checkIndex+run.cycle,1).answer) answerError=true
             else {answerError=false;confirm(run.checkKey,answer)}
         },{emergency=true}, busy = confirming == run.checkKey)
         if(answerError) Text("Проверьте ответ",color=MaterialTheme.colorScheme.error)
-    }})
+    }}})
     if(emergency) AlertDialog(onDismissRequest={emergency=false},title={Text("Завершить эту проверку?")},text={Column {
         Text("Введите ЗАВЕРШИТЬ. Остальные будильники сохранятся.")
         OutlinedTextField(phrase,{phrase=it},label={Text("Подтверждение завершения")})

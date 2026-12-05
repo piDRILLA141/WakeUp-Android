@@ -64,9 +64,12 @@ import java.time.format.DateTimeFormatter
         val cameraMission = run?.state == RunState.MISSION_RUNNING && run.mission.kind in setOf(MissionKind.PHOTO, MissionKind.QR)
         val activeVideo = private?.takeIf { it.videoUri.isNotEmpty() && !cameraMission &&
             (run?.sounding == true || run?.state == RunState.WAKE_CHECK_ACTIVE) }
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) { DawnLandscape() }
         activeVideo?.let { AlarmVideo(it, Modifier.matchParentSize()) }
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = if (activeVideo == null) 1f else .86f)).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
-        if (activeVideo == null) DawnLandscape()
+        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Spacer(Modifier.height(if (route == null) 64.dp else 12.dp))
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .92f), MaterialTheme.shapes.large)
+            .padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) foreground@{
         Text("ПОДЪЁМ",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelLarge)
         Text(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")),style=MaterialTheme.typography.displayLarge)
         if (route != null) {
@@ -90,10 +93,10 @@ import java.time.format.DateTimeFormatter
             if (checkPage(route.key, loaded, now) != CheckPage.ACTIVE) {
                 TextButton(onClick = onClose) { Text("Закрыть экран") }
             }
-            return@Column
+            return@foreground
         }
         Text(private?.title?:"Пора встречать утро",style=MaterialTheme.typography.headlineMedium)
-        if(run==null) {Text(if (loaded == null) "Загрузка состояния…" else "Событие не найдено"); TextButton(onClick=onClose) {Text("Закрыть экран")};return@Column}
+        if(run==null) {Text(if (loaded == null) "Загрузка состояния…" else "Событие не найдено"); TextButton(onClick=onClose) {Text("Закрыть экран")};return@foreground}
         if(private==null) {
             Text("После перезагрузки разблокируйте телефон для доступа к вашей фразе, коду и мелодии.")
             Button(onClick={context.getSystemService(KeyguardManager::class.java).requestDismissKeyguard(context as ComponentActivity,object:KeyguardManager.KeyguardDismissCallback(){ override fun onDismissSucceeded(){unlockRevision++} })}) {Text("Разблокировать")}
@@ -139,7 +142,7 @@ import java.time.format.DateTimeFormatter
         if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.error)
         if(run.sounding && run.snoozes<run.plan.snoozeLimit) OutlinedButton(onClick={vm.snooze(id)},modifier=Modifier.fillMaxWidth()) {Text("Отложить · ${run.plan.snoozeSeconds/60} мин (${run.plan.snoozeLimit-run.snoozes} осталось)")}
         if(!run.terminal) TextButton(onClick={emergency=true}) {Text("Не могу выполнить · аварийное завершение")}
-    } } }
+    } } } }
     if (route == null && run?.state != RunState.WAKE_CHECK_ACTIVE) {
         ru.podyom.wakecheck.ActiveWakeCheckHost(runs, vm::confirm, vm::cancelCheck, excludeId = id, confirming = confirming)
     }

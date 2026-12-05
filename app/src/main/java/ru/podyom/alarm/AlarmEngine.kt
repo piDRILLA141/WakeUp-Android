@@ -286,7 +286,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
 
     suspend fun updateMedia(choice: PrivateAlarm, sound: Boolean, applyAll: Boolean) = mutex.withLock {
         val current = mediaDefaults()
-        val defaults = if (sound) current.copy(soundUri = choice.soundUri, melodyId = choice.melodyId)
+        val defaults = if (applyAll) current else if (sound) current.copy(soundUri = choice.soundUri, melodyId = choice.melodyId)
             else current.copy(videoUri = choice.videoUri, fitVideo = choice.fitVideo)
         suspend fun store(value: PrivateAlarm): String {
             val key = UUID.randomUUID().toString()

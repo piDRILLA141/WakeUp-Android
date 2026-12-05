@@ -13,6 +13,7 @@ import android.view.TextureView
 /** The decoder has its own looper. Even opening a slow document provider cannot block alarm audio. */
 internal class MutedVideoView(context: Context, private val uri: Uri, private val fit: Boolean,
     private val unavailable: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
+    private val cancellation = android.os.CancellationSignal()
     private val worker = HandlerThread("alarm-video").apply { start() }
     private val handler = Handler(worker.looper)
     private var player: MediaPlayer? = null // worker thread only
@@ -40,7 +41,7 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
                         it.start()
                     }
                 }
-                context.contentResolver.openAssetFileDescriptor(uri, "r")!!.use { file ->
+                context.contentResolver.openAssetFileDescriptor(uri, "r", cancellation)!!.use { file ->
                     if (file.declaredLength < 0) decoder.setDataSource(file.fileDescriptor)
                     else decoder.setDataSource(file.fileDescriptor, file.startOffset, file.declaredLength)
                 }
@@ -68,6 +69,7 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
     fun close() {
         if (closed) return
         closed = true
+        cancellation.cancel()
         handler.post { player?.release(); player = null; worker.quitSafely() }
     }
 }

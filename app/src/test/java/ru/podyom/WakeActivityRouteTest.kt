@@ -50,6 +50,14 @@ class WakeActivityRouteTest {
     }
 
     @Test fun tappingNotificationOpensItsCheckAfterRecreationAndUsesTheNextIntent() {
+        verifyWakeRoute("-light")
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp-night-xxhdpi")
+    fun wakeRouteInDarkTheme() = verifyWakeRoute("")
+
+    private fun verifyWakeRoute(suffix: String) {
         val app = RuntimeEnvironment.getApplication() as App
         val first = storedCheck(app, System.currentTimeMillis() + 120_000)
         val second = storedCheck(app, System.currentTimeMillis() + 150_000, strict = true)
@@ -58,7 +66,7 @@ class WakeActivityRouteTest {
         assertEquals(first.deadline, runBlocking { app.engine.snapshot().first { it.id == first.id }.deadline })
         Robolectric.buildActivity(RingingActivity::class.java, firstIntent).setup().use { activity ->
             waitForText("ДА, Я ПРОСНУЛСЯ")
-            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "wake-check-activity") }
+            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "wake-check-activity$suffix") }
             activity.recreate()
             waitForText("ДА, Я ПРОСНУЛСЯ")
             val secondIntent = pendingIntent(app, second)
@@ -93,13 +101,13 @@ class WakeActivityRouteTest {
             waitForText("Открыть повторный звонок")
             compose.onNodeWithText("Открыть повторный звонок").performClick()
             waitForText("Начать задание")
-            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "ringing") }
+            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "ringing$suffix") }
             compose.onNodeWithText("Начать задание").performClick()
             waitForText("Заменить математикой")
-            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "photo-task-fallback") }
+            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "photo-task-fallback$suffix") }
             compose.onNodeWithText("Заменить математикой").performScrollTo().performClick()
             waitForText("Проверить")
-            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "ringing-task") }
+            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "ringing-task$suffix") }
         }
     }
 }

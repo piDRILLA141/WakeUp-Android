@@ -3,12 +3,8 @@ package ru.podyom.ui
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.view.Gravity
-import android.widget.FrameLayout
-import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -29,7 +25,9 @@ import ru.podyom.core.PrivateAlarm
 
 internal fun Context.readableVideo(raw: String): Uri? {
     val uri = Uri.parse(raw)
-    return uri.takeIf { it.scheme == "content" && contentResolver.persistedUriPermissions.any { grant -> grant.uri == it && grant.isReadPermission } }
+    if (uri.scheme != "content" || !getSystemService(android.os.UserManager::class.java).isUserUnlocked) return null
+    return try { uri.takeIf { contentResolver.persistedUriPermissions.any { grant -> grant.uri == uri && grant.isReadPermission } } }
+    catch (_: SecurityException) { null }
 }
 
 @Composable

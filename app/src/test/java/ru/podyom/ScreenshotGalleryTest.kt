@@ -103,9 +103,23 @@ class ScreenshotGalleryTest {
         compose.onNodeWithTag("home-content").performScrollToIndex(0)
         textFits("Как тебе удобно")
         save("settings")
+        compose.onNodeWithTag("home-content").performScrollToNode(hasText("Общие параметры будильников"))
+        compose.onNodeWithText("Общие параметры будильников").performClick()
+        compose.onNodeWithText("Выбрать видео").assertExists()
+        save("common-media", dialog = true)
+        compose.onNodeWithText("Готово").performClick()
         compose.onNodeWithTag("home-content").performScrollToNode(hasText("Системное расписание"))
         textFits("Системное расписание")
         save("diagnostics")
+    }
+
+    @Test fun firstLaunchExplainsWakeCheck() {
+        val app = ApplicationProvider.getApplicationContext<App>()
+        shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(true)
+        val vm = MainViewModel(app)
+        compose.setContent { PodyomTheme(light.value) { HomeScreen(vm) } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Повторно не засну").fetchSemanticsNodes().isNotEmpty() }
+        save("first-launch")
     }
 
     @Test fun editorPhotoAndMelodiesFitSmallScreen() {

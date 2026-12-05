@@ -3,8 +3,13 @@ package ru.podyom.ui
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.animateContentSize
 import androidx.activity.compose.BackHandler
 import ru.podyom.ringing.AudioSignal
 import androidx.compose.foundation.layout.*
@@ -104,7 +109,7 @@ import java.util.UUID
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::import) }
     val pageScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(tab, readiness) { pageScroll.scrollToItem(0) }
-    val tabs = listOf("Будильники", "Статистика", "Ещё")
+    val tabs = listOf(0 to "Будильники", 2 to "Статистика", 3 to "Ещё")
     val icons = listOf(Icons.Outlined.Alarm, Icons.Outlined.Insights, Icons.Outlined.Settings)
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         if (selecting && tab == 0) TopAppBar(
@@ -115,7 +120,13 @@ import java.util.UUID
             },
         )
     }, bottomBar = {
-        NavigationBar { tabs.forEachIndexed { i, title -> val target = listOf(0, 2, 3)[i]; NavigationBarItem(selected = tab == target || (tab == 1 && target == 2), onClick = { if (!busy) { tab = target; if (i != 0) selectedIds = emptyList() } }, icon = { Icon(icons[i], null) }, label = { Text(title, fontSize = 11.sp) }) } }
+        if (!readiness) NavigationBar {
+            tabs.forEachIndexed { index, (target, title) ->
+                NavigationBarItem(selected = tab == target || (tab == 1 && target == 2),
+                    onClick = { if (!busy) { tab = target; selectedIds = emptyList() } },
+                    icon = { Icon(icons[index], null) }, label = { Text(title) })
+            }
+        }
     }, floatingActionButton = { if (tab == 0 && !readiness && !selecting) FloatingActionButton(onClick = { editor = "new" }) { Icon(Icons.Outlined.Add, "Создать будильник") } }) { padding ->
         LazyColumn(state = pageScroll, modifier = Modifier.fillMaxSize().padding(padding).imePadding().testTag("home-content"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (readiness) {
@@ -373,7 +384,16 @@ import java.util.UUID
         ru.podyom.wakecheck.ActiveWakeCheckHost(runs, vm::confirmCheck, vm::cancelCheck, confirming = confirming)
     }
 }
-@Composable fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) { Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Text(title, Modifier.weight(1f)); Switch(checked, onChange) } }
+@Composable
+fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+        .padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null)
+    }
+}
+
 @Composable
 private fun AlarmCard(
     plan: AlarmPlan, profile: PrivateAlarm, clock24: Boolean, next: AlarmRun?, today: LocalDate,
@@ -388,7 +408,7 @@ private fun AlarmCard(
         .withEarlierOffsetAtOverlap().toInstant().toEpochMilli()
     val formatter = DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.forLanguageTag("ru"))
     Card(
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = edit, onLongClick = longPress, onLongClickLabel = "Выбрать будильник"),
+        modifier = Modifier.fillMaxWidth().animateContentSize().combinedClickable(onClick = edit, onLongClick = longPress, onLongClickLabel = "Выбрать будильник"),
         colors = CardDefaults.cardColors(containerColor = when {
             selected -> MaterialTheme.colorScheme.primaryContainer
             plan.enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -402,7 +422,7 @@ private fun AlarmCard(
                 )), style = MaterialTheme.typography.displayMedium, modifier = Modifier.weight(1f),
                     color = if (plan.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                 if (selecting) Checkbox(checked = selected, onCheckedChange = null)
-                else Switch(plan.enabled, toggle)
+                else Switch(plan.enabled, toggle, modifier = Modifier.semantics { contentDescription = "Будильник ${profile.title}" })
             }
             Text(profile.title, style = MaterialTheme.typography.titleMedium)
             Text(if (plan.days.isEmpty()) "Один раз" else plan.days.sorted().joinToString(" · ") {

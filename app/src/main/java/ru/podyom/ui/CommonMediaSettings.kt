@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.podyom.app
 import ru.podyom.ringing.Melodies
 
 @Composable
@@ -26,7 +27,7 @@ internal fun CommonMediaSettings(vm: MainViewModel, count: Int) {
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.action {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            vm.media(defaults.copy(soundUri = uri.toString()), true, false)
+            context.app.engine.updateMedia(defaults.copy(soundUri = uri.toString()), true, false)
         }
     }
     val system = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
