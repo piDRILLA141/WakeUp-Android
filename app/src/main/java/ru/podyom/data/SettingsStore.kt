@@ -70,7 +70,7 @@ class SettingsStore(private val context: Context) {
         }
         context.preferences.edit {it[enhanced]=value}
     }
-    suspend fun seen() { context.preferences.edit { it[seen] = true } }
+    suspend fun seen(value: Boolean = true) { context.preferences.edit { it[seen] = value } }
 }
 
 fun enhancedChecks(context:Context)=context.createDeviceProtectedStorageContext().getSharedPreferences("presentation",Context.MODE_PRIVATE).getBoolean("enhancedCheck",false)

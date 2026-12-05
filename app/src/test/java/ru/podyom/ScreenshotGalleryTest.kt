@@ -116,6 +116,7 @@ class ScreenshotGalleryTest {
     @Test fun firstLaunchExplainsWakeCheck() {
         val app = ApplicationProvider.getApplicationContext<App>()
         shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(true)
+        runBlocking { app.settings.seen(false) }
         val vm = MainViewModel(app)
         compose.setContent { PodyomTheme(light.value) { HomeScreen(vm) } }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Повторно не засну").fetchSemanticsNodes().isNotEmpty() }

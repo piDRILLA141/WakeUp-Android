@@ -1,11 +1,12 @@
 # Скачивание проекта и документации
 
-Workflow «Android» создаёт четыре отдельных ZIP-артефакта на странице каждого запуска
+Workflow «Android» создаёт ZIP-артефакты на странице каждого запуска
 GitHub Actions. Войдите в GitHub, откройте успешный запуск и найдите раздел Artifacts.
 
 | Артефакт | Содержимое |
 |---|---|
 | `podyom-debug-apk` | Установочный `podyom-debug.apk` и SHA256SUMS |
+| `podyom-screenshots` | Снимки настоящих экранов Compose на тестовых данных. Имена с `-light` обозначают светлую тему |
 | `podyom-source` | Архив podyom-source.zip: все исходники выбранного коммита, Gradle Wrapper, ресурсы, тесты и документация |
 | `podyom-guide` | README со структурой проекта, установкой и настройкой OriginOS; архитектура и сценарии проверки телефона |
 | `podyom-check-results` | RESULTS.md, фактический журнал сборки, HTML/ XML JUnit и Android Lint текущего запуска |

@@ -50,15 +50,26 @@ class WakeActivityRouteTest {
     }
 
     @Test fun tappingNotificationOpensItsCheckAfterRecreationAndUsesTheNextIntent() {
-        verifyWakeRoute("-light")
-    }
-
-    @Test
-    @Config(qualifiers = "w412dp-h915dp-night-xxhdpi")
-    fun wakeRouteInDarkTheme() = verifyWakeRoute("")
-
-    private fun verifyWakeRoute(suffix: String) {
         val app = RuntimeEnvironment.getApplication() as App
+        shadowOf(app.getSystemService(android.os.UserManager::class.java)).setUserUnlocked(true)
+        fun captureThemes(view: android.view.View, name: String) {
+            for (day in listOf(false, true)) {
+                runBlocking { app.settings.light(day) }
+                val expected = if (day) android.graphics.Color.WHITE else android.graphics.Color.rgb(27, 48, 66)
+                compose.waitUntil(8_000) {
+                    compose.runOnIdle {
+                        val sample = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+                        try {
+                            val canvas = android.graphics.Canvas(sample)
+                            canvas.translate(-2f, -view.height / 2f)
+                            view.draw(canvas)
+                            sample.getPixel(0, 0) == expected
+                        } finally { sample.recycle() }
+                    }
+                }
+                compose.runOnIdle { saveScreenshot(view, if (day) "$name-light" else name) }
+            }
+        }
         val first = storedCheck(app, System.currentTimeMillis() + 120_000)
         val second = storedCheck(app, System.currentTimeMillis() + 150_000, strict = true)
         val firstIntent = pendingIntent(app, first)
@@ -66,7 +77,7 @@ class WakeActivityRouteTest {
         assertEquals(first.deadline, runBlocking { app.engine.snapshot().first { it.id == first.id }.deadline })
         Robolectric.buildActivity(RingingActivity::class.java, firstIntent).setup().use { activity ->
             waitForText("ДА, Я ПРОСНУЛСЯ")
-            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "wake-check-activity$suffix") }
+            captureThemes(activity.get().window.decorView, "wake-check-activity")
             activity.recreate()
             waitForText("ДА, Я ПРОСНУЛСЯ")
             val secondIntent = pendingIntent(app, second)
@@ -101,13 +112,13 @@ class WakeActivityRouteTest {
             waitForText("Открыть повторный звонок")
             compose.onNodeWithText("Открыть повторный звонок").performClick()
             waitForText("Начать задание")
-            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "ringing$suffix") }
+            captureThemes(activity.get().window.decorView, "ringing")
             compose.onNodeWithText("Начать задание").performClick()
             waitForText("Заменить математикой")
-            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "photo-task-fallback$suffix") }
+            captureThemes(activity.get().window.decorView, "photo-task-fallback")
             compose.onNodeWithText("Заменить математикой").performScrollTo().performClick()
             waitForText("Проверить")
-            compose.runOnIdle { saveScreenshot(activity.get().window.decorView, "ringing-task$suffix") }
+            captureThemes(activity.get().window.decorView, "ringing-task")
         }
     }
 }
