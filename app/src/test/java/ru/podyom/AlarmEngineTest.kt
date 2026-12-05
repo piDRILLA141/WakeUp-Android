@@ -158,7 +158,10 @@ class AlarmEngineTest {
         engine.updateMedia(old.copy(melodyId = "pulse"), true, false)
         val next = runs().single { it.plan.id == "next" }
         assertEquals("pulse", engine.profile(next.plan.privateKey)?.melodyId)
-        engine.updateMedia(old.copy(videoUri = "content://fixture/new"), false, true)
+        engine.updateMedia(old.copy(videoUri = "content://fixture/new"), false, false)
+        assertEquals(old.videoUri, engine.profile(next.plan.privateKey)?.videoUri)
+        // Applying from a dialog uses the current default even if the dialog held an older snapshot.
+        engine.updateMedia(old, false, true)
         val updated = runs().first { it.id == next.id }
         assertEquals(next.eventAt, updated.eventAt)
         assertEquals(next.version, updated.version)

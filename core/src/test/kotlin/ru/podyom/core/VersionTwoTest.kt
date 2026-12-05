@@ -71,6 +71,13 @@ class VersionTwoTest {
         val copy=AlarmShortcuts.copyForNext(AlarmPlan("a",hour=6,minute=30,enabled=false),"b",Instant.parse("2026-11-08T06:35:00Z"),ZoneOffset.UTC,null)
         assertEquals(Instant.parse("2026-11-08T06:40:00Z").toEpochMilli(),copy.oneShotAt)
     }
+    @Test fun copyingTonightsAlarmAcrossMidnightKeepsTomorrowEvenWithoutScheduledRun() {
+        val now = Instant.parse("2026-11-08T00:01:00Z")
+        val plan = AlarmPlan("night", hour = 23, minute = 55, enabled = false)
+        val copy = AlarmShortcuts.copyForNext(plan, "copy", now, ZoneOffset.UTC, null, 10)
+        assertEquals(Instant.parse("2026-11-09T00:05:00Z").toEpochMilli(), copy.oneShotAt)
+    }
+
     @Test fun pendingOneShotDuplicateKeepsFutureDate() {
         val next=Instant.parse("2026-11-09T23:55:00Z")
         val copy=AlarmShortcuts.copyForNext(AlarmPlan("a",hour=23,minute=55),"b",Instant.parse("2026-11-08T00:00:00Z"),ZoneOffset.UTC,next.toEpochMilli())

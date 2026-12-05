@@ -24,7 +24,7 @@ object AlarmShortcuts {
         val occurrence = base?.let(Instant::ofEpochMilli)
             ?: now.atZone(zone).toLocalDate().atTime(source.hour, source.minute).atZone(zone).toInstant()
         val copy = shifted(source, newId, occurrence, zone, minutes)
-        if (copy.days.isNotEmpty() || base != null && requireNotNull(copy.oneShotAt) > now.toEpochMilli()) return copy
+        if (copy.days.isNotEmpty() || requireNotNull(copy.oneShotAt) > now.toEpochMilli()) return copy
         val next = Schedule.next(copy.copy(oneShotAt = null), now, zone)
         return copy.copy(oneShotAt = next.toEpochMilli())
     }
