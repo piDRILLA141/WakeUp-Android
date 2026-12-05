@@ -75,6 +75,10 @@ data class AlarmGroup(val id: String, val enabled: Boolean = true, val cancelBac
     val phrase: String = "Я проснулся и начинаю новый день",
     val qr: String = "",
     val photoId: String? = null,
+    val commonSound: Boolean = false,
+    val commonVideo: Boolean = false,
+    val videoUri: String = "",
+    val fitVideo: Boolean = false,
 )
 @Serializable enum class RunState {
     SCHEDULED, RINGING, MISSION_RUNNING, WAITING_WAKE_CHECK, WAKE_CHECK_ACTIVE,

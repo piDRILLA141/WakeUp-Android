@@ -199,7 +199,7 @@ import java.util.UUID
                                 edit = { if (selecting) select(alarm.id) else editor = alarm.id },
                                 longPress = { select(alarm.id) }, toggle = { enabled ->
                                     if (enabled) vm.enabled(alarm.id, true) else openSchedule(listOf(alarm.id), "choose")
-                                }, duplicate = { vm.duplicate(alarm, profile) },
+                                }, duplicate = { minutes -> vm.duplicate(alarm, minutes) },
                                 undoSkip = { day -> vm.undoSkip(alarm.id, day) },
                                 delete = { confirm = "Удалить «${profile.title}» вместе с его активными проверками?" to { vm.delete(alarm.id) } },
                                 move = if (!alarm.quick && groups.isNotEmpty()) ({ moveTo = alarm.id }) else null,
@@ -254,6 +254,7 @@ import java.util.UUID
                     items(runs.filter { it.firedAt > 0 || it.state in setOf(RunState.CANCELLED, RunState.MISSED) }.sortedByDescending { it.updatedAt }.take(50), key={it.id}) { r -> Card { Column(Modifier.fillMaxWidth().padding(16.dp)) { Text(date(r.updatedAt)); Text(when (r.disposition) { "superseded" -> "Пропущен — заменён следующим будильником"; "backup" -> "Пропущен автоматически — пробуждение уже подтверждено"; else -> stateLabel(r.state) }); Text("Повторы: ${r.cycle} · Отложено: ${r.snoozes} · Без ответа: ${r.missedChecks}", style = MaterialTheme.typography.bodySmall); if(r.emergency) Text("Аварийное завершение", color = MaterialTheme.colorScheme.tertiary) } } }
                 }
                 3 -> {
+                    item { CommonMediaSettings(vm, alarms.size) }
                     item { Text("Как тебе удобно", style = MaterialTheme.typography.headlineLarge) }
                     item { Text("Оформление", style = MaterialTheme.typography.titleMedium); listOf("Системная", "Светлая", "Тёмная").forEachIndexed { index, label -> FilterChip(selected = index == (if (settings.systemTheme) 0 else if (settings.light) 1 else 2), onClick = { if (index == 0) vm.systemTheme() else vm.light(index == 1) }, label = { Text(label) }) }; ToggleRow("24-часовой формат", settings.clock24, vm::clock24) }
                     item {
@@ -352,10 +353,11 @@ import java.util.UUID
     editor?.let { key ->
         val original = alarms.find { it.id == key }
         // Stable draft identity: the one-second countdown must never reset a new editor.
+        if (!key.startsWith("new") && (original == null || profiles[original.privateKey] == null)) return@let
         val initialPlan = remember(key) {
             original ?: AlarmPlan(UUID.randomUUID().toString(), groupId = key.substringAfter("new:", "").ifBlank { null })
         }
-        val initialProfile = remember(key) { original?.let { profiles[it.privateKey] } ?: PrivateAlarm() }
+        val initialProfile = remember(key) { original?.let { profiles.getValue(it.privateKey) } ?: PrivateAlarm(commonSound = true, commonVideo = true) }
         AlarmEditor(initialPlan, initialProfile, onClose = { editor = null },
             onSave = { p, private -> vm.save(p, private) { editor = null } },
             onSavePhoto = { p, private, draft -> vm.save(p, private, draft) { editor = null } })
@@ -372,7 +374,7 @@ import java.util.UUID
 private fun AlarmCard(
     plan: AlarmPlan, profile: PrivateAlarm, clock24: Boolean, next: AlarmRun?, today: LocalDate,
     selecting: Boolean, selected: Boolean, edit: () -> Unit, longPress: () -> Unit,
-    toggle: (Boolean) -> Unit, duplicate: () -> Unit, undoSkip: (Long) -> Unit, delete: () -> Unit,
+    toggle: (Boolean) -> Unit, duplicate: (Int) -> Unit, undoSkip: (Long) -> Unit, delete: () -> Unit,
     move: (() -> Unit)?, restoreBackup: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -417,7 +419,11 @@ private fun AlarmCard(
                 if (!selecting) Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Действия будильника") }
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text("Дублировать на 10 минут позже") }, onClick = { menu = false; duplicate() })
+                        for (minutes in listOf(-10, 10)) {
+                            val target = LocalTime.of(plan.hour, plan.minute).plusMinutes(minutes.toLong())
+                            DropdownMenuItem(text = { Text("Копировать на 10 минут " + (if (minutes < 0) "раньше" else "позже") + " · $target") },
+                                onClick = { menu = false; duplicate(minutes) })
+                        }
                         skipDates.forEach { day ->
                             DropdownMenuItem(text = { Text(if (skipDates.size == 1) "Отменить пропуск" else "Отменить пропуск · ${day.format(formatter)}") },
                                 onClick = { menu = false; undoSkip(day.toEpochDay()) })

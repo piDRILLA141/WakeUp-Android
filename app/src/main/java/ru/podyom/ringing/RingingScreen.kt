@@ -43,7 +43,7 @@ import java.time.format.DateTimeFormatter
     var unlockRevision by remember {mutableIntStateOf(0)}
     var private by remember(id) {mutableStateOf<PrivateAlarm?>(null)}
     LaunchedEffect(route?.key, run?.plan?.privateKey, unlockRevision) {
-        if (route == null) private = run?.let { vm.profile(it.plan.privateKey) }
+        private = run?.let { vm.profile(it.plan.privateKey) }
     }
     val showEventCountdown = route == null && (run?.state == RunState.WAITING_WAKE_CHECK || run?.state == RunState.SNOOZED)
     LaunchedEffect(route?.key, run?.deadline, run?.eventAt, showEventCountdown) {
@@ -60,7 +60,13 @@ import java.time.format.DateTimeFormatter
         }
     }
     BackHandler {onClose()} // Leaving the screen never changes the durable state.
-    Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
+    Surface(Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) {
+        val cameraMission = run?.state == RunState.MISSION_RUNNING && run.mission.kind in setOf(MissionKind.PHOTO, MissionKind.QR)
+        val activeVideo = private?.takeIf { it.videoUri.isNotEmpty() && !cameraMission &&
+            (run?.sounding == true || run?.state == RunState.WAKE_CHECK_ACTIVE) }
+        activeVideo?.let { AlarmVideo(it, Modifier.matchParentSize()) }
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = if (activeVideo == null) 1f else .86f)).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
+        if (activeVideo == null) DawnLandscape()
         Text("ПОДЪЁМ",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelLarge)
         Text(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")),style=MaterialTheme.typography.displayLarge)
         if (route != null) {
@@ -133,7 +139,7 @@ import java.time.format.DateTimeFormatter
         if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.error)
         if(run.sounding && run.snoozes<run.plan.snoozeLimit) OutlinedButton(onClick={vm.snooze(id)},modifier=Modifier.fillMaxWidth()) {Text("Отложить · ${run.plan.snoozeSeconds/60} мин (${run.plan.snoozeLimit-run.snoozes} осталось)")}
         if(!run.terminal) TextButton(onClick={emergency=true}) {Text("Не могу выполнить · аварийное завершение")}
-    } }
+    } } }
     if (route == null && run?.state != RunState.WAKE_CHECK_ACTIVE) {
         ru.podyom.wakecheck.ActiveWakeCheckHost(runs, vm::confirm, vm::cancelCheck, excludeId = id, confirming = confirming)
     }

@@ -80,3 +80,5 @@ compile/target SDK 36, Gradle 8.13, JDK 21. Этап C прошёл автома
 [README](../README.md) · [Дорожная карта](ROADMAP.md) · [Архитектура](ARCHITECTURE.md) ·
 [Проверки на устройстве](DEVICE_TESTS.md) · [Подпись](SIGNING.md) · [Артефакты](DOWNLOADS.md) ·
 [Этап A](STABILIZATION_0.4.0.md) · [Этап B](SMART_ALARMS_0.5.0.md) · [Этап C](MISSIONS_0.6.0.md)
+
+D2 добавляет неизменяемые приватные снимки общей мелодии и фона, миграцию Room 3→4 и копирование ±10 минут. Проверки интеграции и визуальный аудит относятся к D3.

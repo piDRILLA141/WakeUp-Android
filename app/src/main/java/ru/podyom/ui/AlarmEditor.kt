@@ -59,11 +59,11 @@ import ru.podyom.missions.CodeScanner
     val photo = photoDraft ?: storedPhoto.takeUnless { photoRemoved }
     var library by rememberSaveable(initial.id) { mutableStateOf<String?>(null) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if(uri != null) {
-        try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); profile(private.copy(soundUri = uri.toString())) } catch (_: Exception) { error = "Не удалось сохранить доступ к файлу" }
+        try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); profile(private.copy(commonSound = false, soundUri = uri.toString())) } catch (_: Exception) { error = "Не удалось сохранить доступ к файлу" }
     } }
     val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         @Suppress("DEPRECATION") val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-        if(uri != null) profile(private.copy(soundUri = uri.toString()))
+        if(uri != null) profile(private.copy(commonSound = false, soundUri = uri.toString()))
     }
     fun submit() {
         attemptedSave=true
@@ -92,10 +92,12 @@ import ru.podyom.missions.CodeScanner
                 if(!p.quick) item { Text("Повторение", style = MaterialTheme.typography.titleLarge); FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEachIndexed { i, d -> FilterChip(p.days.contains(i+1), { change(p.copy(days = if(i+1 in p.days) p.days-(i+1) else p.days+(i+1), oneShotAt=null)) }, label = { Text(d) }) } }; Text(if(p.days.isEmpty()) "Один раз" else "Каждую выбранную неделю", style = MaterialTheme.typography.bodySmall) }
                 item { HorizontalDivider(); Text("Сигнал", style = MaterialTheme.typography.titleLarge) }
                 item {
-                    val title = if (private.soundUri.isNotBlank()) "Пользовательская мелодия"
+                    ToggleRow("Общая мелодия", private.commonSound) { profile(private.copy(commonSound = it)) }
+                    val title = if (private.commonSound) "Общая" else if (private.soundUri.isNotBlank()) "Пользовательская мелодия"
                         else (Melodies.tone(private.melodyId) ?: Melodies.default).name
                     OutlinedButton(onClick = { library = "main" }) { Text("Мелодия · $title") }
                 }
+                item { VideoChoice(private, true, ::profile) }
                 item { Text("Уровень сигнала: ${(p.volume*100).toInt()}% от системной громкости"); Slider(p.volume, { change(p.copy(volume = it)) }, valueRange = .05f..1f); NumberSetting("Плавное усиление, секунд", p.rampSeconds, 0..120) { change(p.copy(rampSeconds=it)) }; ToggleRow("Вибрация", p.vibrate) { change(p.copy(vibrate=it)) }; ToggleRow("Приглушать во время задания", p.duckDuringMission) { change(p.copy(duckDuringMission=it)) } }
                 item {
                     ToggleRow("Усилить сигнал без ответа", p.escalationSeconds != null) { enabled ->
@@ -159,7 +161,7 @@ import ru.podyom.missions.CodeScanner
             val backup = mode == "backup"
             MelodyLibrary(if (backup) PrivateAlarm(melodyId = p.escalationSoundId) else private, p.volume, backup,
                 onChoose = { id ->
-                    if (backup) change(p.copy(escalationSoundId = id)) else profile(private.copy(melodyId = id, soundUri = ""))
+                    if (backup) change(p.copy(escalationSoundId = id)) else profile(private.copy(commonSound = false, melodyId = id, soundUri = ""))
                 }, onClose = { library = null },
                 onSystem = {
                     systemPicker.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER)

@@ -19,7 +19,7 @@ import java.util.UUID
 @Serializable data class BackupGroup(val group: AlarmGroup, val name: String)
 @Serializable data class Backup(val version: Int = 2, val alarms: List<BackupAlarm>,
     val settings: AppSettings = AppSettings(), val groups: List<BackupGroup> = emptyList(),
-    val sleepReminder: SleepSettings? = null)
+    val sleepReminder: SleepSettings? = null, val mediaDefaults: PrivateAlarm? = null)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
     val alarms = app.runtime.dao().observeAlarms().map { list -> list.map { it.model() } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -28,6 +28,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val rows = app.runtime.dao().observeRuns().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val runs = rows.map { list -> list.map { it.model() } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val profiles = app.privateDb.dao().profiles().map { rows -> rows.associate { it.id to codec.decodeFromString<PrivateAlarm>(it.json) } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    val defaults = app.runtime.dao().observeMediaKey().map { key -> key?.let { app.engine.profile(it) } ?: PrivateAlarm() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PrivateAlarm())
+    fun media(value: PrivateAlarm, sound: Boolean, all: Boolean) = action { app.engine.updateMedia(value, sound, all) }
     val settings = app.settings.flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings(readySeen = true, wakeSessionsSeen = true))
     val sleepReminder = app.settings.sleepFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SleepSettings())
     val sleepOpen = MutableStateFlow(0)
@@ -128,8 +131,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         messages.emit("Завершено звонков: $count.")
     }
 
-    fun duplicate(plan: AlarmPlan, profile: PrivateAlarm) = action {
-        val copy=app.engine.duplicateLater(plan.id)
+    fun duplicate(plan: AlarmPlan, minutes: Int) = action {
+        val copy=app.engine.duplicateLater(plan.id, minutes)
         messages.emit("Будильник добавлен на %02d:%02d".format(copy.hour,copy.minute))
     }
     fun quick() = action {
@@ -185,7 +188,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val groupEntries = app.runtime.dao().observeGroups().first().map { row ->
             BackupGroup(row.model(), app.engine.profile(row.id)?.title ?: "Группа")
         }
-        val backup = Backup(alarms = entries, settings = app.settings.flow.first(), groups = groupEntries,
+        val backup = Backup(mediaDefaults = app.engine.mediaDefaults(), alarms = entries, settings = app.settings.flow.first(), groups = groupEntries,
             sleepReminder = app.settings.sleepRecord().settings)
         withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(codec.encodeToString(backup)) } }
         messages.emit("Будильники экспортированы. Файл содержит ваши фразы и QR-коды")
@@ -206,17 +209,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val imported = if (backup.version >= 2) backup.groups.associate { (group, name) ->
             group.id to app.engine.createGroup(name, enabled = group.enabled, cancelBackups = group.cancelBackups).id
         } else emptyMap()
+        fun importedMedia(value: PrivateAlarm): PrivateAlarm {
+            val context = getApplication<App>()
+            val audio = Uri.parse(value.soundUri)
+            val readableAudio = audio.scheme == "content" && (audio.authority in setOf("settings", "media") ||
+                context.contentResolver.persistedUriPermissions.any { grant -> grant.uri == audio && grant.isReadPermission })
+            return value.copy(photoId = null, soundUri = if (readableAudio) value.soundUri else "",
+                videoUri = context.readableVideo(value.videoUri)?.toString().orEmpty())
+        }
+        backup.mediaDefaults?.let {
+            app.engine.updateMedia(importedMedia(it), true, false)
+            app.engine.updateMedia(importedMedia(it), false, false)
+        }
         backup.alarms.forEach {
             app.engine.save(it.plan.copy(id = UUID.randomUUID().toString(), enabled = false,
                 lastFiredEpochDay = null, groupSkipDays = it.plan.groupSkipDays.mapNotNull { (day, source) ->
                     imported[source]?.let { groupId -> day to groupId }
                 }.toMap(), groupId = if (it.plan.quick) null else imported[it.plan.groupId]),
-                it.profile.copy(soundUri = "", photoId = null))
+                importedMedia(it.profile))
         }
         backup.sleepReminder?.let { app.sleepReminders.configure(it) }
         app.settings.deduplicate(backup.settings.deduplicate)
         app.settings.light(backup.settings.light); app.settings.systemTheme(backup.settings.systemTheme); app.settings.clock24(backup.settings.clock24); app.settings.enhanced(backup.settings.enhancedCheck)
-        messages.emit("Импортировано ${backup.alarms.size}. Включите нужные будильники. Выберите файлы мелодий и снимите фотоэталоны заново")
+        messages.emit("Импортировано ${backup.alarms.size}. Включите нужные будильники. Выберите недоступные файлы видео и мелодий заново и снимите фотоэталоны")
     }
 }
 fun duration(millis: Long): String {

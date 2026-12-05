@@ -26,7 +26,12 @@ fun AlarmPlan.row() = AlarmRow(id, codec.encodeToString(this))
 fun RunRow.model() = codec.decodeFromString<AlarmRun>(json)
 fun AlarmRun.row() = RunRow(id, plan.id, state.name, eventAt, codec.encodeToString(this))
 
+@Entity(tableName = "media_defaults")
+data class MediaDefaultsRow(@PrimaryKey val id: Int = 1, val privateKey: String)
 @Dao interface RuntimeDao {
+    @Query("SELECT privateKey FROM media_defaults WHERE id = 1") suspend fun mediaKey(): String?
+    @Query("SELECT privateKey FROM media_defaults WHERE id = 1") fun observeMediaKey(): Flow<String?>
+    @Upsert suspend fun putMediaDefaults(row: MediaDefaultsRow)
     @Query("SELECT * FROM alarm_groups") fun observeGroups(): Flow<List<GroupRow>>
     @Query("SELECT * FROM alarm_groups WHERE id = :id") suspend fun group(id: String): GroupRow?
     @Upsert suspend fun putGroup(row: GroupRow)
@@ -54,7 +59,7 @@ fun AlarmRun.row() = RunRow(id, plan.id, state.name, eventAt, codec.encodeToStri
     @Query("DELETE FROM events") suspend fun clearEvents()
     @Query("UPDATE runs SET diagnostic = :message WHERE id = :id") suspend fun diagnostic(id: String, message: String)
 }
-@Database(entities = [AlarmRow::class, RunRow::class, EventRow::class, GroupRow::class], version = 3, exportSchema = true)
+@Database(entities = [AlarmRow::class, RunRow::class, EventRow::class, GroupRow::class, MediaDefaultsRow::class], version = 4, exportSchema = true)
 abstract class RuntimeDatabase : RoomDatabase() {
     abstract fun dao(): RuntimeDao
     companion object {
@@ -66,8 +71,13 @@ abstract class RuntimeDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `alarm_groups` (`id` TEXT NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`id`))")
             }
         }
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS media_defaults (id INTEGER NOT NULL, privateKey TEXT NOT NULL, PRIMARY KEY(id))")
+            }
+        }
         fun open(context: Context) = Room.databaseBuilder(context.createDeviceProtectedStorageContext(), RuntimeDatabase::class.java, "runtime.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
     }
 }
 @Dao interface PrivateDao {

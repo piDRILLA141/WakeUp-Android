@@ -24,7 +24,11 @@ fun remainingText(deadline:Long,now:Long):String {
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         Text("ТЫ ТОЧНО ПРОСНУЛСЯ?",style=MaterialTheme.typography.headlineMedium)
         Text("Подтверди пробуждение, чтобы будильник не повторился")
-        Text(remainingText(run.deadline,now),style=MaterialTheme.typography.displayLarge,color=MaterialTheme.colorScheme.primary)
+        Box(Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally).size(152.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            CircularProgressIndicator(progress = { ((run.deadline - now) / (run.plan.confirmSeconds * 1000f)).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxSize(), strokeWidth = 7.dp)
+            Text(remainingText(run.deadline,now), style = MaterialTheme.typography.headlineLarge)
+        }
         if(run.plan.strictCheck) {
             Text(Missions.math(run.seed+run.checkIndex+run.cycle,1).text,style=MaterialTheme.typography.headlineMedium)
             OutlinedTextField(answer,{answer=it},label={Text("Ответ для подтверждения")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))

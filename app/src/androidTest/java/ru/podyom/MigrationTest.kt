@@ -21,7 +21,7 @@ class MigrationTest {
             close()
         }
         val room = androidx.room.Room.databaseBuilder(context, RuntimeDatabase::class.java, name)
-            .addMigrations(RuntimeDatabase.MIGRATION_2_3).allowMainThreadQueries().build()
+            .addMigrations(RuntimeDatabase.MIGRATION_2_3, RuntimeDatabase.MIGRATION_3_4).allowMainThreadQueries().build()
         try {
                 val db = room.openHelper.writableDatabase
                 db.query("SELECT id FROM alarms").use { assertTrue(it.moveToFirst()); assertEquals("alarm", it.getString(0)) }
