@@ -47,7 +47,6 @@ import ru.podyom.missions.CodeScanner
     var attemptedSave by remember {mutableStateOf(false)}
     var scan by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var saveConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var photoDraft by remember(initial.id) { mutableStateOf<PhotoReference?>(null) }
     var practiceIndex by rememberSaveable(initial.id) { mutableStateOf<Int?>(null) }
@@ -59,11 +58,11 @@ import ru.podyom.missions.CodeScanner
     val photo = photoDraft ?: storedPhoto.takeUnless { photoRemoved }
     var library by rememberSaveable(initial.id) { mutableStateOf<String?>(null) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if(uri != null) {
-        try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); profile(private.copy(soundUri = uri.toString())) } catch (_: Exception) { error = "Не удалось сохранить доступ к файлу" }
+        try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); profile(private.copy(commonSound = false, soundUri = uri.toString())) } catch (_: Exception) { error = "Не удалось сохранить доступ к файлу" }
     } }
     val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         @Suppress("DEPRECATION") val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-        if(uri != null) profile(private.copy(soundUri = uri.toString()))
+        if(uri != null) profile(private.copy(commonSound = false, soundUri = uri.toString()))
     }
     fun submit() {
         attemptedSave=true
@@ -79,7 +78,7 @@ import ru.podyom.missions.CodeScanner
         } catch (e: Exception) { error = e.message ?: "Проверьте настройки" }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Scaffold(modifier = Modifier.imePadding(), topBar = { TopAppBar(title = { Text("Твоё новое утро") }, navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Закрыть редактор") } }) }, bottomBar = { Surface { Button(onClick = { saveConfirm = true }, modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) { Text("Сохранить будильник") } } }) { inset ->
+        Scaffold(modifier = Modifier.imePadding(), topBar = { TopAppBar(title = { Text("Редактор будильника") }, navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Закрыть редактор") } }) }, bottomBar = { Surface { Button(onClick = ::submit, modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) { Text("Сохранить будильник") } } }) { inset ->
             LazyColumn(Modifier.fillMaxSize().padding(inset).testTag("editor-content"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 initial.skipEpochDays.sorted().forEach { day ->
                     val date = java.time.LocalDate.ofEpochDay(day)
@@ -92,10 +91,12 @@ import ru.podyom.missions.CodeScanner
                 if(!p.quick) item { Text("Повторение", style = MaterialTheme.typography.titleLarge); FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEachIndexed { i, d -> FilterChip(p.days.contains(i+1), { change(p.copy(days = if(i+1 in p.days) p.days-(i+1) else p.days+(i+1), oneShotAt=null)) }, label = { Text(d) }) } }; Text(if(p.days.isEmpty()) "Один раз" else "Каждую выбранную неделю", style = MaterialTheme.typography.bodySmall) }
                 item { HorizontalDivider(); Text("Сигнал", style = MaterialTheme.typography.titleLarge) }
                 item {
-                    val title = if (private.soundUri.isNotBlank()) "Пользовательская мелодия"
+                    ToggleRow("Общая мелодия", private.commonSound) { profile(private.copy(commonSound = it)) }
+                    val title = if (private.commonSound) "Общая" else if (private.soundUri.isNotBlank()) "Пользовательская мелодия"
                         else (Melodies.tone(private.melodyId) ?: Melodies.default).name
                     OutlinedButton(onClick = { library = "main" }) { Text("Мелодия · $title") }
                 }
+                item { VideoChoice(private, true, ::profile) }
                 item { Text("Уровень сигнала: ${(p.volume*100).toInt()}% от системной громкости"); Slider(p.volume, { change(p.copy(volume = it)) }, valueRange = .05f..1f); NumberSetting("Плавное усиление, секунд", p.rampSeconds, 0..120) { change(p.copy(rampSeconds=it)) }; ToggleRow("Вибрация", p.vibrate) { change(p.copy(vibrate=it)) }; ToggleRow("Приглушать во время задания", p.duckDuringMission) { change(p.copy(duckDuringMission=it)) } }
                 item {
                     ToggleRow("Усилить сигнал без ответа", p.escalationSeconds != null) { enabled ->
@@ -159,7 +160,7 @@ import ru.podyom.missions.CodeScanner
             val backup = mode == "backup"
             MelodyLibrary(if (backup) PrivateAlarm(melodyId = p.escalationSoundId) else private, p.volume, backup,
                 onChoose = { id ->
-                    if (backup) change(p.copy(escalationSoundId = id)) else profile(private.copy(melodyId = id, soundUri = ""))
+                    if (backup) change(p.copy(escalationSoundId = id)) else profile(private.copy(commonSound = false, melodyId = id, soundUri = ""))
                 }, onClose = { library = null },
                 onSystem = {
                     systemPicker.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
@@ -174,7 +175,6 @@ import ru.podyom.missions.CodeScanner
             onReference = { photoDraft = it; takePhoto = false },
             onError = { context.app.journal.report(TechnicalEvent.PHOTO_CAMERA_ERROR) })
         if(scan) Dialog(onDismissRequest={scan=false},properties=DialogProperties(usePlatformDefaultWidth=false)) { Surface { Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp)) { Text("Наведите камеру на свой код",style=MaterialTheme.typography.headlineSmall); CodeScanner(onCode={profile(private.copy(qr=it));scan=false}, modifier=Modifier.weight(1f)); TextButton(onClick={scan=false}) {Text("Отмена")} } } }
-        if(saveConfirm) AlertDialog(onDismissRequest={saveConfirm=false}, title={Text("Сохранить расписание?")},text={Text("Время: $time. Изменение заменит ближайшее запланированное срабатывание этого будильника.")},confirmButton={TextButton(onClick={saveConfirm=false;submit()}) {Text("Сохранить")}},dismissButton={TextButton(onClick={saveConfirm=false}) {Text("Отмена")}})
     }
 }
 @Composable fun NumberSetting(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {

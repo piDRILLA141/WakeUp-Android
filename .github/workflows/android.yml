@@ -55,12 +55,12 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/build/downloadable-debug-apk' }}
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Download published 0.5.0 APK for certificate comparison
+      - name: Download published 0.6.0 APK for certificate comparison
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: podyom-debug-apk
-          run-id: 45782665585
+          run-id: 47135288128
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/podyom/previous
       - name: Cache Robolectric Android 16 runtime
@@ -94,9 +94,9 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/podyom-debug.apk
           ./scripts/signing-report.sh dist/podyom-debug.apk "$RUNNER_TEMP/podyom/signing" "$RUNNER_TEMP/podyom/previous/podyom-debug.apk"
-          cp docs/MISSIONS_0.6.0.md "$RUNNER_TEMP/podyom/signing/"
+          cp docs/DAWN_0.7.0.md "$RUNNER_TEMP/podyom/signing/"
           cp "$RUNNER_TEMP/podyom/signing/SIGNING.md" dist/
-          cp docs/MISSIONS_0.6.0.md dist/
+          cp docs/DAWN_0.7.0.md dist/
           cd dist
           sha256sum podyom-debug.apk > SHA256SUMS
       - name: Upload installable debug APK
@@ -140,7 +140,7 @@ jobs:
         run: |
           bash scripts/run-instrumentation.sh 36
       - name: Run Android 11 instrumentation
-        if: ${{ !cancelled() && steps.emulator.outputs.available == 'true' && (inputs.test_older_android || (github.event_name == 'push' && github.ref == 'refs/heads/build/downloadable-debug-apk')) }}
+        if: ${{ !cancelled() && steps.emulator.outputs.available == 'true' && (inputs.test_older_android || (github.event_name == 'pull_request' && github.base_ref == 'build/downloadable-debug-apk') || (github.event_name == 'push' && github.ref == 'refs/heads/build/downloadable-debug-apk')) }}
         id: older_instrumentation
         timeout-minutes: 12
         run: |
@@ -157,8 +157,9 @@ jobs:
       - name: Check generated screenshots
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: |
-          for screen in home-small groups-expanded editor-small-large-font mission-settings photo-mission-permission photo-task-fallback melodies ringing ringing-task wake-check-activity settings diagnostics sleep practice; do
+          for screen in home-small groups-expanded editor-small-large-font mission-settings photo-mission-permission photo-task-fallback melodies ringing ringing-task wake-check-activity settings diagnostics sleep practice statistics first-launch common-media; do
             test -s "app/build/reports/screenshots/$screen.png"
+            test -s "app/build/reports/screenshots/$screen-light.png"
           done
       - name: Upload synthetic screenshots
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
@@ -187,9 +188,9 @@ jobs:
               print(f"Lint {severity} {rule}: {count}")
           PY
           fi
-          if [ -f app/schemas/ru.podyom.data.RuntimeDatabase/3.json ]; then
+          if [ -f app/schemas/ru.podyom.data.RuntimeDatabase/4.json ]; then
             cp -r app/schemas "$RUNNER_TEMP/podyom/results/"
-            python3 -c 'import json; print("Room 3 identity: " + json.load(open("app/schemas/ru.podyom.data.RuntimeDatabase/3.json"))["database"]["identityHash"])'
+            python3 -c 'import json; print("Room 4 identity: " + json.load(open("app/schemas/ru.podyom.data.RuntimeDatabase/4.json"))["database"]["identityHash"])'
           fi
           for emulator_log in "$RUNNER_TEMP"/podyom-emulator-*.log; do
             if [ -f "$emulator_log" ]; then cp "$emulator_log" "$RUNNER_TEMP/podyom/results/"; fi

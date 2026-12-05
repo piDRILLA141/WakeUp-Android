@@ -15,9 +15,11 @@ data class SleepRecord(val settings: SleepSettings = SleepSettings(), val revisi
 private val Context.preferences by preferencesDataStore("settings")
 @kotlinx.serialization.Serializable
 data class AppSettings(val light: Boolean = false, val clock24: Boolean = true, val readySeen: Boolean = false, val enhancedCheck: Boolean = false,
-    val deduplicate: Boolean = true, val wakeSessionsSeen: Boolean = false)
+    val deduplicate: Boolean = true, val wakeSessionsSeen: Boolean = false, val systemTheme: Boolean = false)
 class SettingsStore(private val context: Context) {
     private val light = booleanPreferencesKey("light")
+    private val followSystem = booleanPreferencesKey("systemTheme")
+    suspend fun systemTheme(value: Boolean) { context.preferences.edit { it[followSystem] = value } }
     private val clock24 = booleanPreferencesKey("clock24")
     private val enhanced = booleanPreferencesKey("enhancedCheck")
     private val seen = booleanPreferencesKey("readySeen")
@@ -58,9 +60,9 @@ class SettingsStore(private val context: Context) {
     suspend fun markWakeSessionsSeen() { context.preferences.edit { it[wakeSessionsSeen] = true } }
     val flow = kotlinx.coroutines.flow.combine(deduplication, context.preferences.data) { deduplicate, it ->
         AppSettings(it[light] ?: false, it[clock24] ?: true, it[seen] ?: false, it[enhanced] ?: false,
-            deduplicate, it[wakeSessionsSeen] ?: false)
+            deduplicate, it[wakeSessionsSeen] ?: false, it[followSystem] ?: (it[light] == null))
     }
-    suspend fun light(value: Boolean) { context.preferences.edit { it[light] = value } }
+    suspend fun light(value: Boolean) { context.preferences.edit { it[light] = value; it[followSystem] = false } }
     suspend fun clock24(value: Boolean) { context.preferences.edit { it[clock24] = value } }
     suspend fun enhanced(value:Boolean) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -68,7 +70,7 @@ class SettingsStore(private val context: Context) {
         }
         context.preferences.edit {it[enhanced]=value}
     }
-    suspend fun seen() { context.preferences.edit { it[seen] = true } }
+    suspend fun seen(value: Boolean = true) { context.preferences.edit { it[seen] = value } }
 }
 
 fun enhancedChecks(context:Context)=context.createDeviceProtectedStorageContext().getSharedPreferences("presentation",Context.MODE_PRIVATE).getBoolean("enhancedCheck",false)

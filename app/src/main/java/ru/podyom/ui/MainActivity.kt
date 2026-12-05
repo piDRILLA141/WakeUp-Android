@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); enableEdgeToEdge()
         if (intent.action == SleepReminders.OPEN_SLEEP) vm.showSleep()
-        setContent { val settings by vm.settings.collectAsStateWithLifecycle(); PodyomTheme(settings.light) {
+        setContent { val settings by vm.settings.collectAsStateWithLifecycle(); PodyomTheme(if (settings.systemTheme) !androidx.compose.foundation.isSystemInDarkTheme() else settings.light) {
             HomeScreen(vm)
             if (settings.readySeen && !settings.wakeSessionsSeen) {
                 AlertDialog(

@@ -231,7 +231,9 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
     }
 
     suspend fun save(plan: AlarmPlan, profile: PrivateAlarm, testAt: Long? = null,
-        photoDraft: PhotoReference? = null) = mutex.withLock {
+        photoDraft: PhotoReference? = null) = mutex.withLock { saveLocked(plan, profile, testAt, photoDraft) }
+
+    private suspend fun saveLocked(plan: AlarmPlan, profile: PrivateAlarm, testAt: Long? = null, photoDraft: PhotoReference? = null) {
         plan.validate()
         require(!plan.quick || plan.groupId == null) { "Быстрый будильник не входит в группу" }
         require(plan.groupId?.let { dao.group(it) != null } != false) { "Группа не найдена" }
@@ -266,19 +268,60 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         val photoChanged = (hasPhoto && photoDraft != null) || oldPlan?.missions?.any { it.kind == MissionKind.PHOTO } == true
         try {
             val photoId = if (!hasPhoto) null else if (photoDraft != null) app.photoReferences.save(photoDraft) else profile.photoId
-            app.privateDb.dao().putProfile(ProfileRow(saved.privateKey, codec.encodeToString(profile.copy(photoId = photoId))))
+            app.privateDb.dao().putProfile(ProfileRow(saved.privateKey, codec.encodeToString(resolveMedia(profile.copy(photoId = photoId), mediaDefaults()))))
             applyScheduleChanges(listOf(ScheduleChange(saved, previous, next, keepCancelled = true)))
             if (hasPhoto && photoDraft != null) app.journal.report(TechnicalEvent.PHOTO_REFERENCE_SAVED)
         } finally {
             if (photoChanged) withContext(NonCancellable) { prunePhotos() }
         }
     }
-    suspend fun duplicateLater(id: String): AlarmPlan {
-        val original = mutex.withLock { dao.alarms().first { it.id == id }.model() }
-        val at = mutex.withLock { runs().firstOrNull { it.plan.id == id && it.state == RunState.SCHEDULED }?.scheduledAt }
-        val copy = AlarmShortcuts.copyForNext(original.copy(skipEpochDays = emptySet(), lastFiredEpochDay = null, automaticSkipDay = null, groupSkipDays = emptyMap()), UUID.randomUUID().toString(), Instant.ofEpochMilli(now()), zoneId(),at)
-        save(copy, profile(original.privateKey) ?: error("Личные настройки недоступны: разблокируйте телефон"))
-        return copy
+    suspend fun mediaDefaults() = dao.mediaKey()?.let { profile(it) } ?: PrivateAlarm()
+
+    private fun resolveMedia(value: PrivateAlarm, defaults: PrivateAlarm) = value.copy(
+        melodyId = if (value.commonSound) defaults.melodyId else value.melodyId,
+        soundUri = if (value.commonSound) defaults.soundUri else value.soundUri,
+        videoUri = if (value.commonVideo) defaults.videoUri else value.videoUri,
+        fitVideo = if (value.commonVideo) defaults.fitVideo else value.fitVideo,
+    )
+
+    suspend fun updateMedia(choice: PrivateAlarm, sound: Boolean, applyAll: Boolean) = mutex.withLock {
+        val current = mediaDefaults()
+        val defaults = if (applyAll) current else if (sound) current.copy(soundUri = choice.soundUri, melodyId = choice.melodyId)
+            else current.copy(videoUri = choice.videoUri, fitVideo = choice.fitVideo)
+        suspend fun store(value: PrivateAlarm): String {
+            val key = UUID.randomUUID().toString()
+            app.privateDb.dao().putProfile(ProfileRow(key, codec.encodeToString(value)))
+            return key
+        }
+        // Prepare immutable CP records first. The DP transaction publishes all pointers together.
+        val key = store(defaults)
+        val changes = mutableMapOf<String, AlarmPlan>()
+        for (row in dao.alarms()) {
+            val plan = row.model()
+            val old = requireNotNull(profile(plan.privateKey))
+            val inherit = if (sound) old.commonSound else old.commonVideo
+            if (!inherit && !applyAll) continue
+            val flags = if (sound) old.copy(commonSound = true) else old.copy(commonVideo = true)
+            val updated = resolveMedia(flags, defaults)
+            if (updated != old) changes[plan.id] = plan.copy(privateKey = store(updated))
+        }
+        db.withTransaction {
+            dao.putMediaDefaults(MediaDefaultsRow(privateKey = key))
+            changes.values.forEach { dao.putAlarm(it.row()) }
+            for (row in dao.liveRuns()) {
+                val plan = changes[row.alarmId] ?: continue
+                val run = row.model()
+                if (run.state == RunState.SCHEDULED) dao.putRun(row.copy(json = codec.encodeToString(run.copy(plan = run.plan.copy(privateKey = plan.privateKey)))))
+            }
+        }
+    }
+
+    suspend fun duplicateLater(id: String, minutes: Int = 10): AlarmPlan = mutex.withLock {
+        val original = dao.alarms().first { it.id == id }.model()
+        val at = runs().firstOrNull { it.plan.id == id && it.state == RunState.SCHEDULED }?.scheduledAt
+        val copy = AlarmShortcuts.copyForNext(original, UUID.randomUUID().toString(), Instant.ofEpochMilli(now()), zoneId(), at, minutes)
+        saveLocked(copy, requireNotNull(profile(original.privateKey)))
+        dao.alarms().first { it.id == copy.id }.model()
     }
     suspend fun quick(): AlarmPlan? {
         val instant = mutex.withLock {
@@ -288,7 +331,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
             Instant.ofEpochMilli(time)
         }
         val plan=AlarmShortcuts.quick(UUID.randomUUID().toString(),instant,zoneId())
-        try { save(plan,PrivateAlarm(title="Через 20 минут"));return plan }
+        try { save(plan,PrivateAlarm(title="Через 20 минут", commonSound=true, commonVideo=true));return plan }
         catch(e:Exception) { mutex.withLock {lastQuickAt=Long.MIN_VALUE};throw e }
     }
     // Compatibility with unversioned intents from an older installed build.

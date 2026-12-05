@@ -25,7 +25,7 @@ fun GroupHeader(
     remove: (Boolean) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Card {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

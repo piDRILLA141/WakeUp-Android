@@ -21,9 +21,9 @@ internal fun SleepPanel(config: SleepSettings, morning: Long?, onSave: (SleepSet
     val configuredDays = config.days.sumOf { 1 shl (it - 1) }
     var days by rememberSaveable(configuredDays) { mutableIntStateOf(configuredDays) }
     var error by rememberSaveable { mutableStateOf(false) }
-    OutlinedCard {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Режим сна", style = MaterialTheme.typography.titleLarge)
+            Text("Режим сна", style = MaterialTheme.typography.headlineSmall)
             morning?.let { Text("Ближайший утренний будильник · ${date(it)}") }
             ToggleRow("Напоминать о времени сна", enabled) { enabled = it }
             if (enabled) {

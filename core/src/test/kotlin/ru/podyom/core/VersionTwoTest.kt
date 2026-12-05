@@ -39,6 +39,16 @@ class VersionTwoTest {
         val copy=AlarmShortcuts.later(source,"b",base,ZoneOffset.UTC)
         assertEquals(Instant.parse("2026-11-09T00:05:00Z"),Schedule.next(copy,base.minusSeconds(86400),ZoneOffset.UTC))
     }
+    @Test fun earlierCopyRespectsFutureOneShotDateAndRollsExpiredTimeForward() {
+        val now = Instant.parse("2026-12-01T23:57:00Z")
+        val plan = AlarmPlan("night", hour = 0, minute = 5)
+        val future = Instant.parse("2026-12-04T00:05:00Z").toEpochMilli()
+        assertEquals(Instant.parse("2026-12-03T23:55:00Z").toEpochMilli(),
+            AlarmShortcuts.copyForNext(plan, "copy", now, ZoneOffset.UTC, future, -10).oneShotAt)
+        assertEquals(Instant.parse("2026-12-02T23:55:00Z").toEpochMilli(),
+            AlarmShortcuts.copyForNext(plan, "copy", now, ZoneOffset.UTC, now.plusSeconds(480).toEpochMilli(), -10).oneShotAt)
+    }
+
     @Test fun duplicateWithinDayAndQuickAreExact() {
         val source=AlarmPlan("a",hour=6,minute=30)
         val copy=AlarmShortcuts.later(source,"b",Instant.parse("2026-11-08T06:30:00Z"),ZoneOffset.UTC)
@@ -61,6 +71,13 @@ class VersionTwoTest {
         val copy=AlarmShortcuts.copyForNext(AlarmPlan("a",hour=6,minute=30,enabled=false),"b",Instant.parse("2026-11-08T06:35:00Z"),ZoneOffset.UTC,null)
         assertEquals(Instant.parse("2026-11-08T06:40:00Z").toEpochMilli(),copy.oneShotAt)
     }
+    @Test fun copyingTonightsAlarmAcrossMidnightKeepsTomorrowEvenWithoutScheduledRun() {
+        val now = Instant.parse("2026-11-08T00:01:00Z")
+        val plan = AlarmPlan("night", hour = 23, minute = 55, enabled = false)
+        val copy = AlarmShortcuts.copyForNext(plan, "copy", now, ZoneOffset.UTC, null, 10)
+        assertEquals(Instant.parse("2026-11-09T00:05:00Z").toEpochMilli(), copy.oneShotAt)
+    }
+
     @Test fun pendingOneShotDuplicateKeepsFutureDate() {
         val next=Instant.parse("2026-11-09T23:55:00Z")
         val copy=AlarmShortcuts.copyForNext(AlarmPlan("a",hour=23,minute=55),"b",Instant.parse("2026-11-08T00:00:00Z"),ZoneOffset.UTC,next.toEpochMilli())

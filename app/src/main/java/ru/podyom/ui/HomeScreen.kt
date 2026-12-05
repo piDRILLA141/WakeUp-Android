@@ -3,8 +3,13 @@ package ru.podyom.ui
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.animateContentSize
 import androidx.activity.compose.BackHandler
 import ru.podyom.ringing.AudioSignal
 import androidx.compose.foundation.layout.*
@@ -80,6 +85,7 @@ import java.util.UUID
         scheduleIds = ids.toList()
         scheduleOption = option
     }
+    BackHandler(tab == 1 && editor == null) { tab = 2 }
     BackHandler(selecting && !busy) { selectedIds = emptyList() }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -101,8 +107,10 @@ import java.util.UUID
         it?.let(vm::exportDiagnostics)
     }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::import) }
-    val tabs = listOf("Будильники", "Сон", "Статистика", "Настройки")
-    val icons = listOf(Icons.Outlined.Alarm, Icons.Outlined.Bedtime, Icons.Outlined.Insights, Icons.Outlined.Settings)
+    val pageScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(tab, readiness) { pageScroll.scrollToItem(0) }
+    val tabs = listOf(0 to "Будильники", 2 to "Статистика", 3 to "Ещё")
+    val icons = listOf(Icons.Outlined.Alarm, Icons.Outlined.Insights, Icons.Outlined.Settings)
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         if (selecting && tab == 0) TopAppBar(
             title = { Text("Выбрано: ${selectedIds.size}") },
@@ -112,22 +120,41 @@ import java.util.UUID
             },
         )
     }, bottomBar = {
-        NavigationBar { tabs.forEachIndexed { i, title -> NavigationBarItem(selected = tab == i, onClick = { if (!busy) { tab = i; if (i != 0) selectedIds = emptyList() } }, icon = { Icon(icons[i], title) }, label = { Text(title, fontSize = 11.sp) }) } }
+        if (!readiness) NavigationBar {
+            tabs.forEachIndexed { index, (target, title) ->
+                NavigationBarItem(selected = tab == target || (tab == 1 && target == 2),
+                    onClick = { if (!busy) { tab = target; selectedIds = emptyList() } },
+                    icon = { Icon(icons[index], null) }, label = { Text(title) })
+            }
+        }
     }, floatingActionButton = { if (tab == 0 && !readiness && !selecting) FloatingActionButton(onClick = { editor = "new" }) { Icon(Icons.Outlined.Add, "Создать будильник") } }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding().testTag("home-content"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(state = pageScroll, modifier = Modifier.fillMaxSize().padding(padding).imePadding().testTag("home-content"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (readiness) {
+                item { DawnLandscape(); Text("Повторно не засну", style = MaterialTheme.typography.headlineMedium); Text("После задания будильник ещё раз спросит, проснулись ли вы. Если пропустить проверку, сигнал повторится.") }
+                item { OutlinedButton(onClick = { readiness = false; vm.seen() }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к будильникам") } }
                 item { Readiness() }
                 item { ru.podyom.permissions.ScheduleDiagnostics(runs, rows) }
                 item { Button(onClick = { vm.test() }, modifier = Modifier.fillMaxWidth()) { Text("Проверить будильник через 10 секунд") } }
-                item { OutlinedButton(onClick = { readiness = false; vm.seen() }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к будильникам") } }
             } else when(tab) {
                 0 -> {
                     item {
-                        val hour = LocalTime.now().hour
-                        Text(when(hour) { in 5..11 -> "Доброе утро"; in 12..17 -> "Добрый день"; else -> "Добрый вечер" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(8.dp)); Text("Начни свой день", style = MaterialTheme.typography.headlineMedium)
-                        val nearest = runs.filter { it.state == RunState.SCHEDULED }.minByOrNull { it.eventAt }
-                        Text(nearest?.let { "Следующий будильник через ${duration(it.eventAt - calendarNow.longValue)}" } ?: "Время для нового утра", style = MaterialTheme.typography.bodyLarge)
+                        val failed = rows.filter { it.diagnostic.isNotBlank() }.map { it.id }.toSet()
+                        val nearest = runs.filter { it.state in setOf(RunState.SCHEDULED, RunState.SNOOZED) &&
+                            it.eventAt > calendarNow.longValue && it.id !in failed }.minByOrNull { it.eventAt }
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                Text("Подъём", style = MaterialTheme.typography.headlineLarge)
+                                if (nearest != null && context.app.scheduler.allowed()) {
+                                    val local = Instant.ofEpochMilli(nearest.eventAt).atZone(ZoneId.systemDefault())
+                                    val locale = java.util.Locale.forLanguageTag("ru")
+                                    Text("Ближайший звонок · " + local.format(DateTimeFormatter.ofPattern("EEE, d MMM", locale)),
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    Text(local.format(DateTimeFormatter.ofPattern(if (settings.clock24) "HH:mm" else "hh:mm a", locale)),
+                                        style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+                                } else Text("Нет предстоящих звонков")
+                            }
+                            DawnLandscape()
+                        }
                     }
                     if (selecting) item {
                         if (alarms.any { it.id in selectedIds && !it.quick }) {
@@ -151,7 +178,8 @@ import java.util.UUID
                     if (readinessProblems.isNotEmpty()) item {
                         OutlinedCard(onClick = { readiness = true }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Text("Проверьте готовность", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium)
-                            Text(readinessProblems.joinToString("\n")); Text("Открыть проверку", color = MaterialTheme.colorScheme.primary)
+                            Text(readinessProblems.first(), style = MaterialTheme.typography.bodyMedium)
+                            Text("Открыть проверку · ${readinessProblems.size}", color = MaterialTheme.colorScheme.primary)
                         } }
                     }
                     val diagnostics = rows.filter { it.diagnostic.isNotEmpty() }
@@ -192,7 +220,7 @@ import java.util.UUID
                                 edit = { if (selecting) select(alarm.id) else editor = alarm.id },
                                 longPress = { select(alarm.id) }, toggle = { enabled ->
                                     if (enabled) vm.enabled(alarm.id, true) else openSchedule(listOf(alarm.id), "choose")
-                                }, duplicate = { vm.duplicate(alarm, profile) },
+                                }, duplicate = { minutes -> vm.duplicate(alarm, minutes) },
                                 undoSkip = { day -> vm.undoSkip(alarm.id, day) },
                                 delete = { confirm = "Удалить «${profile.title}» вместе с его активными проверками?" to { vm.delete(alarm.id) } },
                                 move = if (!alarm.quick && groups.isNotEmpty()) ({ moveTo = alarm.id }) else null,
@@ -240,14 +268,17 @@ import java.util.UUID
                     item { Text("Запись микрофона и определение фаз сна не используются.", style = MaterialTheme.typography.bodySmall) }
                 }
                 2 -> {
-                    item { Text("Твои пробуждения", style = MaterialTheme.typography.headlineLarge); Text("Статистика взаимодействий, а не оценка физиологического бодрствования.") }
+                    item { Text("Твои пробуждения", style = MaterialTheme.typography.headlineLarge) }
+                    item { OutlinedButton(onClick = { tab = 1 }) { Text("Сон") } }
                     item { var days by rememberSaveable { mutableIntStateOf(7) }; Row { listOf(7,30).forEach { n -> FilterChip(selected = days == n, onClick = { days=n }, label = { Text("$n дней") }, modifier = Modifier.padding(end=8.dp)) } }; val recent = runs.filter { it.firedAt >= calendarNow.longValue - days*86400000L && it.firedAt > 0 }; StatsCard(recent); MiniBars((days-1 downTo 0).map { back -> val d = LocalDate.now().minusDays(back.toLong()); recent.count { Instant.ofEpochMilli(it.firedAt).atZone(ZoneId.systemDefault()).toLocalDate() == d }.toFloat() }) }
                     item { ru.podyom.statistics.WakeCalendar(runs) }
+                    item { Text("История пробуждений", style = MaterialTheme.typography.titleLarge); if (runs.none { it.firedAt > 0 || it.terminal }) Text("Здесь появятся завершённые звонки") }
                     items(runs.filter { it.firedAt > 0 || it.state in setOf(RunState.CANCELLED, RunState.MISSED) }.sortedByDescending { it.updatedAt }.take(50), key={it.id}) { r -> Card { Column(Modifier.fillMaxWidth().padding(16.dp)) { Text(date(r.updatedAt)); Text(when (r.disposition) { "superseded" -> "Пропущен — заменён следующим будильником"; "backup" -> "Пропущен автоматически — пробуждение уже подтверждено"; else -> stateLabel(r.state) }); Text("Повторы: ${r.cycle} · Отложено: ${r.snoozes} · Без ответа: ${r.missedChecks}", style = MaterialTheme.typography.bodySmall); if(r.emergency) Text("Аварийное завершение", color = MaterialTheme.colorScheme.tertiary) } } }
                 }
                 3 -> {
                     item { Text("Как тебе удобно", style = MaterialTheme.typography.headlineLarge) }
-                    item { ToggleRow("Светлая тема", settings.light, vm::light); ToggleRow("24-часовой формат", settings.clock24, vm::clock24) }
+                    item { CommonMediaSettings(vm, alarms.size) }
+                    item { Text("Оформление", style = MaterialTheme.typography.titleMedium); listOf("Системная", "Светлая", "Тёмная").forEachIndexed { index, label -> FilterChip(selected = index == (if (settings.systemTheme) 0 else if (settings.light) 1 else 2), onClick = { if (index == 0) vm.systemTheme() else vm.light(index == 1) }, label = { Text(label) }) }; ToggleRow("24-часовой формат", settings.clock24, vm::clock24) }
                     item {
                         ToggleRow("Не накапливать пропущенные будильники", settings.deduplicate, vm::deduplicate)
                         Text("Следующий обычный будильник заменит прежнее незавершённое задание в пределах 90 минут одного дня.", style = MaterialTheme.typography.bodySmall)
@@ -274,7 +305,7 @@ import java.util.UUID
                     item { Button(onClick = { readiness = true }, modifier = Modifier.fillMaxWidth()) { Text("Проверка разрешений") } }
                     item { OutlinedButton(onClick = { vm.test() }, modifier = Modifier.fillMaxWidth()) { Text("Будильник через 10 секунд") } }
                     if(BuildConfig.DEBUG) item { OutlinedButton(onClick = { vm.test(true) }, modifier = Modifier.fillMaxWidth()) { Text("Тест Wake Up Check · 10 / 10 секунд") } }
-                    item { OutlinedButton(onClick = { export.launch("podyom-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text("Экспорт будильников") }; OutlinedButton(onClick = { import.launch(arrayOf("application/json", "text/plain")) }, modifier = Modifier.fillMaxWidth()) { Text("Импорт будильников") }; Text("Импорт добавляет выключенные копии. Файлы мелодий и фотоэталоны нужно выбрать заново.", style = MaterialTheme.typography.bodySmall) }
+                    item { OutlinedButton(onClick = { export.launch("podyom-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text("Экспорт будильников") }; OutlinedButton(onClick = { import.launch(arrayOf("application/json", "text/plain")) }, modifier = Modifier.fillMaxWidth()) { Text("Импорт будильников") }; Text("Импорт добавляет выключенные копии. После переноса выберите файлы мелодий и видео и снимите фотоэталоны заново.", style = MaterialTheme.typography.bodySmall) }
                     item { TextButton(onClick = { confirm = "Удалить историю пробуждений и сна? Активные события сохранятся." to vm::clearHistory }) { Text("Очистить историю") } }
                     item { Text("Подъём ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleLarge); Text("Бесплатно. Без рекламы, аккаунтов и интернета.\nФотоэталоны хранятся на телефоне. Приседания и анализ звуков сна отложены.", style = MaterialTheme.typography.bodySmall) }
                 }
@@ -344,10 +375,12 @@ import java.util.UUID
     editor?.let { key ->
         val original = alarms.find { it.id == key }
         // Stable draft identity: the one-second countdown must never reset a new editor.
+        if (!key.startsWith("new") && (original == null || profiles[original.privateKey] == null)) return@let
         val initialPlan = remember(key) {
             original ?: AlarmPlan(UUID.randomUUID().toString(), groupId = key.substringAfter("new:", "").ifBlank { null })
         }
-        val initialProfile = remember(key) { original?.let { profiles[it.privateKey] } ?: PrivateAlarm() }
+        val defaults by vm.defaults.collectAsStateWithLifecycle()
+        val initialProfile = remember(key) { original?.let { profiles.getValue(it.privateKey) } ?: defaults.copy(commonSound = true, commonVideo = true) }
         AlarmEditor(initialPlan, initialProfile, onClose = { editor = null },
             onSave = { p, private -> vm.save(p, private) { editor = null } },
             onSavePhoto = { p, private, draft -> vm.save(p, private, draft) { editor = null } })
@@ -359,12 +392,21 @@ import java.util.UUID
         ru.podyom.wakecheck.ActiveWakeCheckHost(runs, vm::confirmCheck, vm::cancelCheck, confirming = confirming)
     }
 }
-@Composable fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) { Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Text(title, Modifier.weight(1f)); Switch(checked, onChange) } }
+@Composable
+fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+        .padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null)
+    }
+}
+
 @Composable
 private fun AlarmCard(
     plan: AlarmPlan, profile: PrivateAlarm, clock24: Boolean, next: AlarmRun?, today: LocalDate,
     selecting: Boolean, selected: Boolean, edit: () -> Unit, longPress: () -> Unit,
-    toggle: (Boolean) -> Unit, duplicate: () -> Unit, undoSkip: (Long) -> Unit, delete: () -> Unit,
+    toggle: (Boolean) -> Unit, duplicate: (Int) -> Unit, undoSkip: (Long) -> Unit, delete: () -> Unit,
     move: (() -> Unit)?, restoreBackup: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -374,7 +416,7 @@ private fun AlarmCard(
         .withEarlierOffsetAtOverlap().toInstant().toEpochMilli()
     val formatter = DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.forLanguageTag("ru"))
     Card(
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = edit, onLongClick = longPress, onLongClickLabel = "Выбрать будильник"),
+        modifier = Modifier.fillMaxWidth().animateContentSize().combinedClickable(onClick = edit, onLongClick = longPress, onLongClickLabel = "Выбрать будильник"),
         colors = CardDefaults.cardColors(containerColor = when {
             selected -> MaterialTheme.colorScheme.primaryContainer
             plan.enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -388,7 +430,7 @@ private fun AlarmCard(
                 )), style = MaterialTheme.typography.displayMedium, modifier = Modifier.weight(1f),
                     color = if (plan.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                 if (selecting) Checkbox(checked = selected, onCheckedChange = null)
-                else Switch(plan.enabled, toggle)
+                else Switch(plan.enabled, toggle, modifier = Modifier.semantics { contentDescription = "Будильник ${profile.title}" })
             }
             Text(profile.title, style = MaterialTheme.typography.titleMedium)
             Text(if (plan.days.isEmpty()) "Один раз" else plan.days.sorted().joinToString(" · ") {
@@ -409,7 +451,11 @@ private fun AlarmCard(
                 if (!selecting) Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Действия будильника") }
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text("Дублировать на 10 минут позже") }, onClick = { menu = false; duplicate() })
+                        for (minutes in listOf(-10, 10)) {
+                            val target = LocalTime.of(plan.hour, plan.minute).plusMinutes(minutes.toLong())
+                            DropdownMenuItem(text = { Text("Копировать на 10 минут " + (if (minutes < 0) "раньше" else "позже") + " · $target") },
+                                onClick = { menu = false; duplicate(minutes) })
+                        }
                         skipDates.forEach { day ->
                             DropdownMenuItem(text = { Text(if (skipDates.size == 1) "Отменить пропуск" else "Отменить пропуск · ${day.format(formatter)}") },
                                 onClick = { menu = false; undoSkip(day.toEpochDay()) })
@@ -446,7 +492,43 @@ private fun audioLabel(signal: AudioSignal): String = when (signal) {
     AudioSignal.VIBRATION_FAILED -> "Не удалось включить вибрацию"
     else -> signal.detail ?: "Ошибка звука"
 }
-@Composable private fun StatsCard(runs: List<AlarmRun>) { Card { Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Сработало: ${runs.size}"); Text("Подтверждено: ${runs.count { it.state == RunState.COMPLETED && it.plan.wakeCheck }}"); Text("Повторных звонков: ${runs.sumOf { it.cycle }}"); Text("Откладываний: ${runs.sumOf { it.snoozes }}"); Text("Без ответа на проверку: ${runs.sumOf { it.missedChecks }}"); val times = runs.filter { it.missionFinishedAt > it.firedAt }.map { it.missionFinishedAt-it.firedAt }; Text("Среднее время до выполнения: ${if(times.isEmpty()) "нет данных" else duration(times.average().toLong())}") } } }
-@Composable private fun MiniBars(values: List<Float>) { val color = MaterialTheme.colorScheme.primary; Canvas(Modifier.fillMaxWidth().height(90.dp).padding(vertical=12.dp)) { if(values.isNotEmpty()) { val step = size.width/values.size; val max = (values.maxOrNull() ?: 1f).coerceAtLeast(1f); values.forEachIndexed { i, v -> drawLine(color, Offset(step*(i+.5f), size.height), Offset(step*(i+.5f), size.height*(1-v/max)), strokeWidth=step*.5f) } } } }
+@Composable
+private fun StatsCard(runs: List<AlarmRun>) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (runs.isEmpty()) {
+                Text("Пока нет пробуждений", style = MaterialTheme.typography.titleLarge)
+                Text("После первого звонка здесь появятся его результат и время выполнения заданий.")
+            } else {
+                val confirmed = runs.count { it.state == RunState.COMPLETED && it.plan.wakeCheck }
+                Text("Подтверждённые подъёмы", style = MaterialTheme.typography.titleMedium)
+                Text("$confirmed из ${runs.size}", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
+                HorizontalDivider()
+                Text("Повторных звонков · ${runs.sumOf { it.cycle }}")
+                Text("Откладываний · ${runs.sumOf { it.snoozes }}")
+                Text("Проверок без ответа · ${runs.sumOf { it.missedChecks }}")
+                val times = runs.filter { it.missionFinishedAt > it.firedAt }.map { it.missionFinishedAt - it.firedAt }
+                if (times.isNotEmpty()) Text("Среднее время задания · ${duration(times.average().toLong())}")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniBars(values: List<Float>) {
+    val maximum = values.maxOrNull() ?: return
+    if (maximum <= 0f) return
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.fillMaxWidth().height(80.dp).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        val step = size.width / values.size
+        values.forEachIndexed { index, value ->
+            if (value > 0) {
+                val x = step * (index + .5f)
+                drawLine(color, Offset(x, size.height), Offset(x, size.height * (1f - value / maximum)), strokeWidth = step * .5f)
+            }
+        }
+    }
+}
+
 fun date(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM · HH:mm", java.util.Locale.forLanguageTag("ru")))
 fun stateLabel(s: RunState) = when(s) { RunState.SCHEDULED -> "Запланирован"; RunState.RINGING -> "Пора вставать"; RunState.MISSION_RUNNING -> "Задание выполняется"; RunState.WAITING_WAKE_CHECK -> "Проверка впереди"; RunState.WAKE_CHECK_ACTIVE -> "Ты точно проснулся?"; RunState.RE_RINGING -> "Повторный звонок"; RunState.SNOOZED -> "Отложен"; RunState.COMPLETED -> "Завершён"; RunState.CANCELLED -> "Отменён"; RunState.MISSED -> "Пропущен" }

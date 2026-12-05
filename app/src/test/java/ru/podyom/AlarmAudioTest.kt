@@ -43,7 +43,7 @@ class AlarmAudioTest {
             now), 0, now)
         try {
             manager.mode = AudioManager.MODE_IN_COMMUNICATION
-            audio.start(run, PrivateAlarm(melodyId = "bell"), 29_500L)
+            audio.start(run, PrivateAlarm(melodyId = "bell", videoUri = "content://missing/video"), 29_500L)
             looper.idleFor(2, TimeUnit.SECONDS)
             assertTrue(players.isEmpty())
             assertTrue(AudioSignal.CALL_PAUSED in reports)

@@ -26,6 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlarmManager
 import org.robolectric.shadows.ShadowDialog
 import ru.podyom.core.*
+import ru.podyom.data.row
 import ru.podyom.missions.PracticePanel
 import ru.podyom.ui.*
 
@@ -35,7 +36,15 @@ import ru.podyom.ui.*
 class ScreenshotGalleryTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun save(name: String, dialog: Boolean = false) = compose.runOnIdle {
+    private val light = androidx.compose.runtime.mutableStateOf(false)
+    private fun save(name: String, dialog: Boolean = false) {
+        for (day in listOf(false, true)) {
+            compose.runOnIdle { light.value = day }
+            compose.waitForIdle()
+            capture(if (day) "$name-light" else name, dialog)
+        }
+    }
+    private fun capture(name: String, dialog: Boolean) = compose.runOnIdle {
         val view = if (dialog) checkNotNull(ShadowDialog.getShownDialogs().lastOrNull { it.isShowing }?.window).decorView
             else compose.activity.window.decorView
         saveScreenshot(view, name)
@@ -67,42 +76,67 @@ class ScreenshotGalleryTest {
             val group = app.engine.createGroup("Учебное расписание", cancelBackups = true)
             app.engine.save(AlarmPlan("sample-morning", hour = 6, minute = 20, groupId = group.id),
                 PrivateAlarm(title = "Утренний звонок"))
+            val yesterday = System.currentTimeMillis() - 86_400_000L
+            val completed = AlarmRun("gallery-completed", AlarmPlan("sample-morning"), yesterday,
+                state = RunState.COMPLETED, firedAt = yesterday, missionFinishedAt = yesterday + 65_000,
+                updatedAt = yesterday + 270_000)
+            app.runtime.dao().putRun(completed.row())
         }
         val vm = MainViewModel(app)
         compose.setContent {
-            PodyomTheme {
+            PodyomTheme(light.value) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                     HomeScreen(vm)
                 }
             }
         }
         compose.waitUntil(10_000) { vm.groups.value.isNotEmpty() && vm.profiles.value.isNotEmpty() }
-        textFits("Начни свой день")
+        textFits("Подъём")
         save("home-small")
         compose.onNodeWithTag("home-content").performScrollToNode(hasText("Учебное расписание"))
         compose.onNodeWithText("Показать будильники").performScrollTo().performClick()
         compose.onNodeWithTag("home-content").performScrollToNode(hasText("Утренний звонок"))
         compose.onNodeWithText("Утренний звонок").assertIsDisplayed()
         save("groups-expanded")
+        compose.onNodeWithText("Статистика").performClick()
+        save("statistics")
+        compose.onNodeWithTag("home-content").performScrollToNode(hasText("История пробуждений"))
+        save("history")
+        compose.onNodeWithTag("home-content").performScrollToIndex(0)
         compose.onNodeWithText("Сон").performClick()
         compose.onNodeWithTag("home-content").performScrollToIndex(0)
         textFits("Режим сна")
         compose.onNodeWithText("Сохранить режим сна").assertExists()
         save("sleep")
-        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Ещё").performClick()
         compose.onNodeWithTag("home-content").performScrollToIndex(0)
         textFits("Как тебе удобно")
         save("settings")
+        compose.onNodeWithTag("home-content").performScrollToNode(hasText("Общие параметры будильников"))
+        compose.onNodeWithText("Общие параметры будильников").performClick()
+        compose.onNodeWithText("Выбрать видео").assertExists()
+        save("common-media", dialog = true)
+        compose.onNodeWithText("Готово").performClick()
         compose.onNodeWithTag("home-content").performScrollToNode(hasText("Системное расписание"))
         textFits("Системное расписание")
         save("diagnostics")
+    }
+
+    @Test fun firstLaunchExplainsWakeCheck() {
+        val app = ApplicationProvider.getApplicationContext<App>()
+        shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(true)
+        runBlocking { app.settings.seen(false) }
+        val vm = MainViewModel(app)
+        compose.setContent { PodyomTheme(light.value) { HomeScreen(vm) } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Повторно не засну").fetchSemanticsNodes().isNotEmpty() }
+        save("first-launch")
     }
 
     @Test fun editorPhotoAndMelodiesFitSmallScreen() {
         val app = ApplicationProvider.getApplicationContext<App>()
         shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(true)
         compose.setContent {
-            PodyomTheme {
+            PodyomTheme(light.value) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                     AlarmEditor(AlarmPlan("preview", missions = listOf(MissionSpec(MissionKind.PHOTO, 1))),
                         PrivateAlarm(title = "Тестовый будильник"), {}, { _, _ -> })
@@ -135,7 +169,7 @@ class ScreenshotGalleryTest {
         val before = runBlocking { app.runtime.dao().runs() }
         var clock = 3_000L
         compose.setContent {
-            PodyomTheme {
+            PodyomTheme(light.value) {
                 Surface(Modifier.fillMaxSize()) {
                     PracticePanel(MissionSpec(count = 1, difficulty = 2), PrivateAlarm(), null, {},
                         now = { clock }, newSeed = { 77 })
