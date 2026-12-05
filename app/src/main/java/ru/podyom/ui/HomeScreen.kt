@@ -492,7 +492,43 @@ private fun audioLabel(signal: AudioSignal): String = when (signal) {
     AudioSignal.VIBRATION_FAILED -> "Не удалось включить вибрацию"
     else -> signal.detail ?: "Ошибка звука"
 }
-@Composable private fun StatsCard(runs: List<AlarmRun>) { Card { Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Сработало: ${runs.size}"); Text("Подтверждено: ${runs.count { it.state == RunState.COMPLETED && it.plan.wakeCheck }}"); Text("Повторных звонков: ${runs.sumOf { it.cycle }}"); Text("Откладываний: ${runs.sumOf { it.snoozes }}"); Text("Без ответа на проверку: ${runs.sumOf { it.missedChecks }}"); val times = runs.filter { it.missionFinishedAt > it.firedAt }.map { it.missionFinishedAt-it.firedAt }; Text("Среднее время до выполнения: ${if(times.isEmpty()) "нет данных" else duration(times.average().toLong())}") } } }
-@Composable private fun MiniBars(values: List<Float>) { val color = MaterialTheme.colorScheme.primary; Canvas(Modifier.fillMaxWidth().height(90.dp).padding(vertical=12.dp)) { if(values.isNotEmpty()) { val step = size.width/values.size; val max = (values.maxOrNull() ?: 1f).coerceAtLeast(1f); values.forEachIndexed { i, v -> drawLine(color, Offset(step*(i+.5f), size.height), Offset(step*(i+.5f), size.height*(1-v/max)), strokeWidth=step*.5f) } } } }
+@Composable
+private fun StatsCard(runs: List<AlarmRun>) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (runs.isEmpty()) {
+                Text("Пока нет пробуждений", style = MaterialTheme.typography.titleLarge)
+                Text("После первого звонка здесь появятся его результат и время выполнения заданий.")
+            } else {
+                val confirmed = runs.count { it.state == RunState.COMPLETED && it.plan.wakeCheck }
+                Text("Подтверждённые подъёмы", style = MaterialTheme.typography.titleMedium)
+                Text("$confirmed из ${runs.size}", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
+                HorizontalDivider()
+                Text("Повторных звонков · ${runs.sumOf { it.cycle }}")
+                Text("Откладываний · ${runs.sumOf { it.snoozes }}")
+                Text("Проверок без ответа · ${runs.sumOf { it.missedChecks }}")
+                val times = runs.filter { it.missionFinishedAt > it.firedAt }.map { it.missionFinishedAt - it.firedAt }
+                if (times.isNotEmpty()) Text("Среднее время задания · ${duration(times.average().toLong())}")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniBars(values: List<Float>) {
+    val maximum = values.maxOrNull() ?: return
+    if (maximum <= 0f) return
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.fillMaxWidth().height(80.dp).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        val step = size.width / values.size
+        values.forEachIndexed { index, value ->
+            if (value > 0) {
+                val x = step * (index + .5f)
+                drawLine(color, Offset(x, size.height), Offset(x, size.height * (1f - value / maximum)), strokeWidth = step * .5f)
+            }
+        }
+    }
+}
+
 fun date(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM · HH:mm", java.util.Locale.forLanguageTag("ru")))
 fun stateLabel(s: RunState) = when(s) { RunState.SCHEDULED -> "Запланирован"; RunState.RINGING -> "Пора вставать"; RunState.MISSION_RUNNING -> "Задание выполняется"; RunState.WAITING_WAKE_CHECK -> "Проверка впереди"; RunState.WAKE_CHECK_ACTIVE -> "Ты точно проснулся?"; RunState.RE_RINGING -> "Повторный звонок"; RunState.SNOOZED -> "Отложен"; RunState.COMPLETED -> "Завершён"; RunState.CANCELLED -> "Отменён"; RunState.MISSED -> "Пропущен" }

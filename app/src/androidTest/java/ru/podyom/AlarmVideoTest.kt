@@ -32,19 +32,25 @@ class AlarmVideoTest {
                     activity.setContentView(view)
                 }
                 var rendered = false
-                val end = android.os.SystemClock.elapsedRealtime() + 8000
+                var color = 0
+                var timestamp = 0L
+                val end = android.os.SystemClock.elapsedRealtime() + 15_000
                 while (!rendered && !failed.get() && android.os.SystemClock.elapsedRealtime() < end) {
-                    instrumentation.runOnMainSync {
-                        val frame = view.getBitmap(4, 4)
+                    instrumentation.runOnMainSync { timestamp = view.surfaceTexture?.timestamp ?: 0L }
+                    // Capture the composed window. A scaled TextureView readback can include the fit transform twice.
+                    if (timestamp > 0) {
+                        val frame = instrumentation.uiAutomation.takeScreenshot()
                         if (frame != null) {
-                            rendered = android.graphics.Color.red(frame.getPixel(2, 2)) > 160
+                            color = frame.getPixel(frame.width / 2, frame.height / 2)
+                            rendered = android.graphics.Color.red(color) > 160 &&
+                                android.graphics.Color.green(color) < 70 && android.graphics.Color.blue(color) < 70
                             frame.recycle()
                         }
                     }
-                    android.os.SystemClock.sleep(80)
+                    if (!rendered) android.os.SystemClock.sleep(120)
                 }
                 scenario.onActivity { activity -> view.close(); activity.setContentView(android.view.View(activity)) }
-                assertTrue("Decoder must render the red test frame", rendered)
+                assertTrue("Expected a visible red frame, color=${Integer.toHexString(color)}, timestamp=$timestamp, decoderFailed=${failed.get()}", rendered)
             }
         } finally { resolver.delete(uri, null, null) }
     }

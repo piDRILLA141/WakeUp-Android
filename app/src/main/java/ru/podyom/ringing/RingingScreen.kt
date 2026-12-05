@@ -28,7 +28,7 @@ import java.time.format.DateTimeFormatter
 
 @Composable fun RingingScreen(
     id: String, vm: RingingViewModel, onClose: () -> Unit,
-    route: CheckRoute? = null, openRing: (String) -> Unit = {},
+    route: CheckRoute? = null, clock24: Boolean = true, openRing: (String) -> Unit = {},
 ) {
     val loaded by vm.runs.collectAsStateWithLifecycle()
     val runs = loaded.orEmpty()
@@ -79,7 +79,7 @@ import java.time.format.DateTimeFormatter
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .92f), MaterialTheme.shapes.large)
                     .padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) foreground@{
                     Text("ПОДЪЁМ",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelLarge)
-                    Text(clockTime.format(DateTimeFormatter.ofPattern("HH:mm")),style=MaterialTheme.typography.displayLarge)
+                    Text(clockTime.format(DateTimeFormatter.ofPattern(if (clock24) "HH:mm" else "hh:mm a", java.util.Locale.forLanguageTag("ru"))),style=MaterialTheme.typography.displayLarge)
                     if (route != null) {
                         when (checkPage(route.key, loaded, now)) {
                             CheckPage.ACTIVE -> if (run != null) {

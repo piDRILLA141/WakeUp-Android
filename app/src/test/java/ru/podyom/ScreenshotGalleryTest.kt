@@ -26,6 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlarmManager
 import org.robolectric.shadows.ShadowDialog
 import ru.podyom.core.*
+import ru.podyom.data.row
 import ru.podyom.missions.PracticePanel
 import ru.podyom.ui.*
 
@@ -75,6 +76,11 @@ class ScreenshotGalleryTest {
             val group = app.engine.createGroup("Учебное расписание", cancelBackups = true)
             app.engine.save(AlarmPlan("sample-morning", hour = 6, minute = 20, groupId = group.id),
                 PrivateAlarm(title = "Утренний звонок"))
+            val yesterday = System.currentTimeMillis() - 86_400_000L
+            val completed = AlarmRun("gallery-completed", AlarmPlan("sample-morning"), yesterday,
+                state = RunState.COMPLETED, firedAt = yesterday, missionFinishedAt = yesterday + 65_000,
+                updatedAt = yesterday + 270_000)
+            app.runtime.dao().putRun(completed.row())
         }
         val vm = MainViewModel(app)
         compose.setContent {
@@ -94,6 +100,9 @@ class ScreenshotGalleryTest {
         save("groups-expanded")
         compose.onNodeWithText("Статистика").performClick()
         save("statistics")
+        compose.onNodeWithTag("home-content").performScrollToNode(hasText("История пробуждений"))
+        save("history")
+        compose.onNodeWithTag("home-content").performScrollToIndex(0)
         compose.onNodeWithText("Сон").performClick()
         compose.onNodeWithTag("home-content").performScrollToIndex(0)
         textFits("Режим сна")

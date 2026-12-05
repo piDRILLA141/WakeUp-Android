@@ -38,7 +38,7 @@ class RingingActivity : ComponentActivity() {
             val light = if (settings == null || settings.systemTheme) !androidx.compose.foundation.isSystemInDarkTheme() else settings.light
             PodyomTheme(light) {
                 key(route?.key, active) {
-                    RingingScreen(active, vm, onClose = { finish() }, route = route,
+                    RingingScreen(active, vm, onClose = { finish() }, route = route, clock24 = settings?.clock24 ?: true,
                         openRing = { nextId -> receive(Intent().putExtra("runId", nextId), opened = false) })
                 }
             }
