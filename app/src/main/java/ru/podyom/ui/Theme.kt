@@ -5,6 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 private val Night = darkColorScheme(primary = Color(0xFF2DD4BF), onPrimary = Color(0xFF00382D),
     background = Color(0xFF0D1928), surface = Color(0xFF1B3042), surfaceVariant = Color(0xFF213239),
@@ -23,5 +25,10 @@ private val Day = lightColorScheme(primary = Color(0xFF0F766E), onPrimary = Colo
     onSurface = Color(0xFF102A43), onSurfaceVariant = Color(0xFF405C53), outlineVariant = Color(0xFFB9D1C6))
 @Composable fun PodyomTheme(light: Boolean = false, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = if (light) Day else Night,
+        typography = Typography().let { base -> base.copy(
+            displayMedium = base.displayMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-1).sp, fontFeatureSettings = "tnum"),
+            headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Bold),
+            titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+        ) },
         shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(20.dp), large = RoundedCornerShape(28.dp)), content = content)
 }

@@ -85,35 +85,7 @@ internal fun AlarmVideo(profile: PrivateAlarm, modifier: Modifier) {
     if (failed) return
     key(uri, profile.fitVideo) {
         AndroidView(modifier = modifier, factory = { host ->
-            FrameLayout(host).also { frame ->
-                val video = VideoView(host)
-                frame.addView(video, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-                video.setAudioFocusRequest(AudioManager.AUDIOFOCUS_NONE)
-                video.setOnErrorListener { _, _, _ -> failed = true; true }
-                video.setOnPreparedListener { player ->
-                    player.setVolume(0f, 0f)
-                    player.isLooping = true
-                    fun resize() {
-                        val w = player.videoWidth
-                        val h = player.videoHeight
-                        if (w <= 0 || h <= 0 || frame.width == 0 || frame.height == 0) return
-                        val sx = frame.width.toFloat() / w
-                        val sy = frame.height.toFloat() / h
-                        val scale = if (profile.fitVideo) minOf(sx, sy) else maxOf(sx, sy)
-                        video.layoutParams = FrameLayout.LayoutParams((w * scale).toInt(), (h * scale).toInt(), Gravity.CENTER)
-                    }
-                    resize()
-                    frame.addOnLayoutChangeListener { _, l,t,r,b,ol,ot,or,ob ->
-                        if (r-l != or-ol || b-t != ob-ot) resize()
-                    }
-                    video.start()
-                }
-                runCatching { video.setVideoURI(uri) }.onFailure { failed = true }
-            }
-        }, onRelease = { frame ->
-            val video = frame.getChildAt(0) as VideoView
-            video.setOnPreparedListener(null)
-            video.stopPlayback()
-        }, update = {})
+            MutedVideoView(host, uri, profile.fitVideo) { failed = true }
+        }, onRelease = { it.close() }, update = {})
     }
 }

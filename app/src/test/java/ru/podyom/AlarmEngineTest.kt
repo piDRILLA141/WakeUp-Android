@@ -126,6 +126,39 @@ class AlarmEngineTest {
         assertEquals(2,runs().count {it.state==RunState.SCHEDULED})
         assertEquals(runs().filter {it.needsEvent}.minOf {it.eventAt},app.scheduler.nextSystemAlarm()!!.triggerTime)
     }
+    @Test fun copyKeepsPrivateMediaAndSurvivesDeletingOriginal() = runBlocking {
+        val private = PrivateAlarm("Мой сигнал", "content://music/9", "pulse", "Моя фраза", "мой QR",
+            videoUri = "content://video/8", fitVideo = true)
+        val plan = plan().copy(enabled = false, days = setOf(1), hour = 0, minute = 5, strictCheck = true,
+            vibrate = false, volume = .4f, snoozeLimit = 5, skipEpochDays = setOf(123))
+        engine.save(plan, private)
+        val copy = engine.duplicateLater(plan.id, -10)
+        assertEquals(plan.copy(id = copy.id, privateKey = copy.privateKey, hour = 23, minute = 55,
+            days = setOf(7), skipEpochDays = emptySet()), copy)
+        engine.delete(plan.id)
+        assertEquals(private, engine.profile(copy.privateKey))
+        assertTrue(runs().none { it.plan.id == copy.id })
+    }
+
+    @Test fun commonMediaUpdatesFutureRunsIndependentlyAndLeavesRingingSnapshot() = runBlocking {
+        val old = PrivateAlarm(melodyId = "bell", videoUri = "content://fixture/old")
+        engine.save(plan("first"), old, clock + 1000)
+        val first = runs().single()
+        clock += 1000
+        engine.event(first.id, first.version)
+        engine.save(plan("next"), old.copy(commonSound = true), clock + 60_000)
+        engine.updateMedia(old.copy(melodyId = "pulse"), true, false)
+        val next = runs().single { it.plan.id == "next" }
+        assertEquals("pulse", engine.profile(next.plan.privateKey)?.melodyId)
+        engine.updateMedia(old.copy(videoUri = "content://fixture/new"), false, true)
+        val updated = runs().first { it.id == next.id }
+        assertEquals(next.eventAt, updated.eventAt)
+        assertEquals(next.version, updated.version)
+        assertEquals("pulse", engine.profile(updated.plan.privateKey)?.melodyId)
+        assertEquals("content://fixture/new", engine.profile(updated.plan.privateKey)?.videoUri)
+        assertEquals(old, engine.profile(runs().first { it.id == first.id }.plan.privateKey))
+    }
+
     @Test fun quickIsDebouncedSurvivesRestartAndDoesNotRepeat() = runBlocking {
         val created=engine.quick()!!
         assertNull(engine.quick());assertEquals(clock+1_200_000,created.oneShotAt)

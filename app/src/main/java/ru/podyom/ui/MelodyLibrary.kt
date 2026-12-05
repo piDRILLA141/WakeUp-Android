@@ -4,6 +4,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,13 +47,17 @@ internal fun MelodyLibrary(
                     Text(category.title, style = MaterialTheme.typography.titleSmall)
                     tones.forEach { tone ->
                         val checked = selected.soundUri.isBlank() && (Melodies.tone(selected.melodyId) ?: Melodies.default).id == tone.id
-                        Column {
-                            Row {
-                                RadioButton(checked, onClick = { onChoose(tone.id) })
-                                TextButton(onClick = { onChoose(tone.id) }) { Text(tone.name) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).heightIn(min = 48.dp).selectable(checked, role = Role.RadioButton,
+                                onClick = { onChoose(tone.id) }), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(checked, onClick = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(tone.name)
                             }
-                            TextButton(onClick = { player.toggle(tone.id, Melodies.uri(context, tone), volume) }) {
-                                Text(if (status.source == tone.id) "Остановить · ${tone.name}" else "Прослушать · ${tone.name}")
+                            val playing = status.source == tone.id
+                            IconButton(onClick = { player.toggle(tone.id, Melodies.uri(context, tone), volume) }) {
+                                Icon(if (playing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                    (if (playing) "Остановить " else "Прослушать ") + tone.name)
                             }
                         }
                     }

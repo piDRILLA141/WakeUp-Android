@@ -16,13 +16,12 @@ import ru.podyom.ui.*
 @RunWith(AndroidJUnit4::class)
 class EditorTest {
     @get:Rule val compose = createComposeRule()
-    @Test fun editedTimeRequiresExplicitSaveConfirmation() {
+    @Test fun editedTimeIsCommittedOnlyBySave() {
         var saved: AlarmPlan? = null
         compose.setContent { PodyomTheme { AlarmEditor(AlarmPlan("test"),PrivateAlarm(),{}, {plan,_->saved=plan}) } }
         compose.onNodeWithText("Время · ЧЧ:ММ").performTextReplacement("06:45")
+        compose.runOnIdle { assertNull(saved) }
         compose.onNodeWithText("Сохранить будильник").performClick()
-        compose.runOnIdle {assertNull(saved)}
-        compose.onNodeWithText("Сохранить",useUnmergedTree=true).performClick()
         compose.runOnIdle {assertEquals(6,saved!!.hour);assertEquals(45,saved!!.minute)}
     }
     @SdkSuppress(minSdkVersion = 29)
@@ -43,7 +42,6 @@ class EditorTest {
         field.performTextReplacement("845")
         field.assertTextContains("08:45")
         compose.onNodeWithText("Сохранить будильник").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Сохранить", useUnmergedTree = true).performClick()
         compose.runOnIdle { assertEquals(8, saved?.hour); assertEquals(45, saved?.minute) }
     }
 

@@ -35,7 +35,15 @@ import ru.podyom.ui.*
 class ScreenshotGalleryTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun save(name: String, dialog: Boolean = false) = compose.runOnIdle {
+    private val light = androidx.compose.runtime.mutableStateOf(false)
+    private fun save(name: String, dialog: Boolean = false) {
+        for (day in listOf(false, true)) {
+            compose.runOnIdle { light.value = day }
+            compose.waitForIdle()
+            capture(if (day) "$name-light" else name, dialog)
+        }
+    }
+    private fun capture(name: String, dialog: Boolean) = compose.runOnIdle {
         val view = if (dialog) checkNotNull(ShadowDialog.getShownDialogs().lastOrNull { it.isShowing }?.window).decorView
             else compose.activity.window.decorView
         saveScreenshot(view, name)
@@ -70,7 +78,7 @@ class ScreenshotGalleryTest {
         }
         val vm = MainViewModel(app)
         compose.setContent {
-            PodyomTheme {
+            PodyomTheme(light.value) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                     HomeScreen(vm)
                 }
@@ -85,6 +93,7 @@ class ScreenshotGalleryTest {
         compose.onNodeWithText("Утренний звонок").assertIsDisplayed()
         save("groups-expanded")
         compose.onNodeWithText("Статистика").performClick()
+        save("statistics")
         compose.onNodeWithText("Сон").performClick()
         compose.onNodeWithTag("home-content").performScrollToIndex(0)
         textFits("Режим сна")
@@ -103,7 +112,7 @@ class ScreenshotGalleryTest {
         val app = ApplicationProvider.getApplicationContext<App>()
         shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(true)
         compose.setContent {
-            PodyomTheme {
+            PodyomTheme(light.value) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                     AlarmEditor(AlarmPlan("preview", missions = listOf(MissionSpec(MissionKind.PHOTO, 1))),
                         PrivateAlarm(title = "Тестовый будильник"), {}, { _, _ -> })
@@ -136,7 +145,7 @@ class ScreenshotGalleryTest {
         val before = runBlocking { app.runtime.dao().runs() }
         var clock = 3_000L
         compose.setContent {
-            PodyomTheme {
+            PodyomTheme(light.value) {
                 Surface(Modifier.fillMaxSize()) {
                     PracticePanel(MissionSpec(count = 1, difficulty = 2), PrivateAlarm(), null, {},
                         now = { clock }, newSeed = { 77 })

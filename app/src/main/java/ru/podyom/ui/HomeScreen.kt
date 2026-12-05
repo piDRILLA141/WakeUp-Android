@@ -102,6 +102,8 @@ import java.util.UUID
         it?.let(vm::exportDiagnostics)
     }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::import) }
+    val pageScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(tab, readiness) { pageScroll.scrollToItem(0) }
     val tabs = listOf("Будильники", "Статистика", "Ещё")
     val icons = listOf(Icons.Outlined.Alarm, Icons.Outlined.Insights, Icons.Outlined.Settings)
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
@@ -115,7 +117,7 @@ import java.util.UUID
     }, bottomBar = {
         NavigationBar { tabs.forEachIndexed { i, title -> val target = listOf(0, 2, 3)[i]; NavigationBarItem(selected = tab == target || (tab == 1 && target == 2), onClick = { if (!busy) { tab = target; if (i != 0) selectedIds = emptyList() } }, icon = { Icon(icons[i], null) }, label = { Text(title, fontSize = 11.sp) }) } }
     }, floatingActionButton = { if (tab == 0 && !readiness && !selecting) FloatingActionButton(onClick = { editor = "new" }) { Icon(Icons.Outlined.Add, "Создать будильник") } }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding().testTag("home-content"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(state = pageScroll, modifier = Modifier.fillMaxSize().padding(padding).imePadding().testTag("home-content"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (readiness) {
                 item { DawnLandscape(); Text("Повторно не засну", style = MaterialTheme.typography.headlineMedium); Text("После задания будильник ещё раз спросит, проснулись ли вы. Если пропустить проверку, сигнал повторится.") }
                 item { Readiness() }
@@ -248,14 +250,15 @@ import java.util.UUID
                 }
                 2 -> {
                     item { OutlinedButton(onClick = { tab = 1 }) { Text("Сон") } }
-                    item { Text("Твои пробуждения", style = MaterialTheme.typography.headlineLarge); Text("Статистика взаимодействий, а не оценка физиологического бодрствования.") }
+                    item { Text("Твои пробуждения", style = MaterialTheme.typography.headlineLarge) }
                     item { var days by rememberSaveable { mutableIntStateOf(7) }; Row { listOf(7,30).forEach { n -> FilterChip(selected = days == n, onClick = { days=n }, label = { Text("$n дней") }, modifier = Modifier.padding(end=8.dp)) } }; val recent = runs.filter { it.firedAt >= calendarNow.longValue - days*86400000L && it.firedAt > 0 }; StatsCard(recent); MiniBars((days-1 downTo 0).map { back -> val d = LocalDate.now().minusDays(back.toLong()); recent.count { Instant.ofEpochMilli(it.firedAt).atZone(ZoneId.systemDefault()).toLocalDate() == d }.toFloat() }) }
                     item { ru.podyom.statistics.WakeCalendar(runs) }
+                    item { Text("История пробуждений", style = MaterialTheme.typography.titleLarge); if (runs.none { it.firedAt > 0 || it.terminal }) Text("Здесь появятся завершённые звонки") }
                     items(runs.filter { it.firedAt > 0 || it.state in setOf(RunState.CANCELLED, RunState.MISSED) }.sortedByDescending { it.updatedAt }.take(50), key={it.id}) { r -> Card { Column(Modifier.fillMaxWidth().padding(16.dp)) { Text(date(r.updatedAt)); Text(when (r.disposition) { "superseded" -> "Пропущен — заменён следующим будильником"; "backup" -> "Пропущен автоматически — пробуждение уже подтверждено"; else -> stateLabel(r.state) }); Text("Повторы: ${r.cycle} · Отложено: ${r.snoozes} · Без ответа: ${r.missedChecks}", style = MaterialTheme.typography.bodySmall); if(r.emergency) Text("Аварийное завершение", color = MaterialTheme.colorScheme.tertiary) } } }
                 }
                 3 -> {
-                    item { CommonMediaSettings(vm, alarms.size) }
                     item { Text("Как тебе удобно", style = MaterialTheme.typography.headlineLarge) }
+                    item { CommonMediaSettings(vm, alarms.size) }
                     item { Text("Оформление", style = MaterialTheme.typography.titleMedium); listOf("Системная", "Светлая", "Тёмная").forEachIndexed { index, label -> FilterChip(selected = index == (if (settings.systemTheme) 0 else if (settings.light) 1 else 2), onClick = { if (index == 0) vm.systemTheme() else vm.light(index == 1) }, label = { Text(label) }) }; ToggleRow("24-часовой формат", settings.clock24, vm::clock24) }
                     item {
                         ToggleRow("Не накапливать пропущенные будильники", settings.deduplicate, vm::deduplicate)
@@ -357,7 +360,8 @@ import java.util.UUID
         val initialPlan = remember(key) {
             original ?: AlarmPlan(UUID.randomUUID().toString(), groupId = key.substringAfter("new:", "").ifBlank { null })
         }
-        val initialProfile = remember(key) { original?.let { profiles.getValue(it.privateKey) } ?: PrivateAlarm(commonSound = true, commonVideo = true) }
+        val defaults by vm.defaults.collectAsStateWithLifecycle()
+        val initialProfile = remember(key) { original?.let { profiles.getValue(it.privateKey) } ?: defaults.copy(commonSound = true, commonVideo = true) }
         AlarmEditor(initialPlan, initialProfile, onClose = { editor = null },
             onSave = { p, private -> vm.save(p, private) { editor = null } },
             onSavePhoto = { p, private, draft -> vm.save(p, private, draft) { editor = null } })

@@ -25,9 +25,8 @@ class ComposeSmokeTest {
         var saved:AlarmPlan?=null
         compose.setContent { PodyomTheme { AlarmEditor(AlarmPlan("preview",hour=6,minute=30,days=setOf(1,2,3,4,5)),PrivateAlarm(title="Новое утро"),{}, {p,_->saved=p}) } }
         compose.onNodeWithText("Время · ЧЧ:ММ").performTextReplacement("645")
+        compose.runOnIdle { assertNull(saved) }
         compose.onNodeWithText("Сохранить будильник").performClick()
-        compose.runOnIdle {assertNull(saved)}
-        compose.onNodeWithText("Сохранить",useUnmergedTree=true).performClick()
         compose.runOnIdle {assertEquals(6,saved!!.hour);assertEquals(45,saved!!.minute)}
     }
     @Test fun homeRendersPersistedAlarmsAndBothThemes() {

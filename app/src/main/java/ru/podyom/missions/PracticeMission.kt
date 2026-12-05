@@ -42,7 +42,7 @@ internal fun PracticePanel(
     Column(Modifier.fillMaxWidth().heightIn(max = 650.dp)
         .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Пробное задание · ${attempt.spec.kind.title}", style = MaterialTheme.typography.headlineSmall)
-        Text("Будильник и проверка пробуждения не запускаются.")
+        LinearProgressIndicator(progress = { (attempt.progress.toFloat() / attempt.spec.count).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
         key(attempt) {
             when {
                 duration != null -> Text("Выполнено за ${(duration + 999) / 1000} с", style = MaterialTheme.typography.titleLarge)

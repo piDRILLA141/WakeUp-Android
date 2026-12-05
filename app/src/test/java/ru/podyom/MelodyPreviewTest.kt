@@ -29,7 +29,7 @@ class MelodyPreviewTest {
         val updated = old.copy(soundUri = "", melodyId = "pulse")
         val restored = codec.decodeFromString<PrivateAlarm>(codec.encodeToString(updated))
         assertEquals(Melodies.uri(context, checkNotNull(Melodies.tone("pulse"))), Melodies.source(context, restored))
-        assertEquals(4, Melodies.bundled.map { it.id }.distinct().size)
+        assertEquals(10, Melodies.bundled.map { it.id }.distinct().size)
     }
 
     @Test fun switchesPreviewReleasesItOnFocusLossAndNeverCompetesWithRealRing() {
