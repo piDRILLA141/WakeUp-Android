@@ -77,19 +77,20 @@ class ScreenshotGalleryTest {
             }
         }
         compose.waitUntil(10_000) { vm.groups.value.isNotEmpty() && vm.profiles.value.isNotEmpty() }
-        textFits("Начни свой день")
+        textFits("Подъём")
         save("home-small")
         compose.onNodeWithTag("home-content").performScrollToNode(hasText("Учебное расписание"))
         compose.onNodeWithText("Показать будильники").performScrollTo().performClick()
         compose.onNodeWithTag("home-content").performScrollToNode(hasText("Утренний звонок"))
         compose.onNodeWithText("Утренний звонок").assertIsDisplayed()
         save("groups-expanded")
+        compose.onNodeWithText("Статистика").performClick()
         compose.onNodeWithText("Сон").performClick()
         compose.onNodeWithTag("home-content").performScrollToIndex(0)
         textFits("Режим сна")
         compose.onNodeWithText("Сохранить режим сна").assertExists()
         save("sleep")
-        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Ещё").performClick()
         compose.onNodeWithTag("home-content").performScrollToIndex(0)
         textFits("Как тебе удобно")
         save("settings")

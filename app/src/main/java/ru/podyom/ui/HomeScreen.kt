@@ -80,6 +80,7 @@ import java.util.UUID
         scheduleIds = ids.toList()
         scheduleOption = option
     }
+    BackHandler(tab == 1 && editor == null) { tab = 2 }
     BackHandler(selecting && !busy) { selectedIds = emptyList() }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -101,8 +102,8 @@ import java.util.UUID
         it?.let(vm::exportDiagnostics)
     }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::import) }
-    val tabs = listOf("Будильники", "Сон", "Статистика", "Настройки")
-    val icons = listOf(Icons.Outlined.Alarm, Icons.Outlined.Bedtime, Icons.Outlined.Insights, Icons.Outlined.Settings)
+    val tabs = listOf("Будильники", "Статистика", "Ещё")
+    val icons = listOf(Icons.Outlined.Alarm, Icons.Outlined.Insights, Icons.Outlined.Settings)
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         if (selecting && tab == 0) TopAppBar(
             title = { Text("Выбрано: ${selectedIds.size}") },
@@ -112,10 +113,11 @@ import java.util.UUID
             },
         )
     }, bottomBar = {
-        NavigationBar { tabs.forEachIndexed { i, title -> NavigationBarItem(selected = tab == i, onClick = { if (!busy) { tab = i; if (i != 0) selectedIds = emptyList() } }, icon = { Icon(icons[i], title) }, label = { Text(title, fontSize = 11.sp) }) } }
+        NavigationBar { tabs.forEachIndexed { i, title -> val target = listOf(0, 2, 3)[i]; NavigationBarItem(selected = tab == target || (tab == 1 && target == 2), onClick = { if (!busy) { tab = target; if (i != 0) selectedIds = emptyList() } }, icon = { Icon(icons[i], null) }, label = { Text(title, fontSize = 11.sp) }) } }
     }, floatingActionButton = { if (tab == 0 && !readiness && !selecting) FloatingActionButton(onClick = { editor = "new" }) { Icon(Icons.Outlined.Add, "Создать будильник") } }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding().testTag("home-content"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (readiness) {
+                item { DawnLandscape(); Text("Повторно не засну", style = MaterialTheme.typography.headlineMedium); Text("После задания будильник ещё раз спросит, проснулись ли вы. Если пропустить проверку, сигнал повторится.") }
                 item { Readiness() }
                 item { ru.podyom.permissions.ScheduleDiagnostics(runs, rows) }
                 item { Button(onClick = { vm.test() }, modifier = Modifier.fillMaxWidth()) { Text("Проверить будильник через 10 секунд") } }
@@ -123,11 +125,16 @@ import java.util.UUID
             } else when(tab) {
                 0 -> {
                     item {
-                        val hour = LocalTime.now().hour
-                        Text(when(hour) { in 5..11 -> "Доброе утро"; in 12..17 -> "Добрый день"; else -> "Добрый вечер" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(8.dp)); Text("Начни свой день", style = MaterialTheme.typography.headlineMedium)
-                        val nearest = runs.filter { it.state == RunState.SCHEDULED }.minByOrNull { it.eventAt }
-                        Text(nearest?.let { "Следующий будильник через ${duration(it.eventAt - calendarNow.longValue)}" } ?: "Время для нового утра", style = MaterialTheme.typography.bodyLarge)
+                        val failed = rows.filter { it.diagnostic.isNotBlank() }.map { it.id }.toSet()
+                        val nearest = runs.filter { it.state in setOf(RunState.SCHEDULED, RunState.SNOOZED) &&
+                            it.eventAt > calendarNow.longValue && it.id !in failed }.minByOrNull { it.eventAt }
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                Text("Подъём", style = MaterialTheme.typography.headlineLarge)
+                                Text(if (nearest != null && context.app.scheduler.allowed()) "Ближайший звонок · ${date(nearest.eventAt)}" else "Нет предстоящих звонков")
+                            }
+                            DawnLandscape()
+                        }
                     }
                     if (selecting) item {
                         if (alarms.any { it.id in selectedIds && !it.quick }) {
@@ -240,6 +247,7 @@ import java.util.UUID
                     item { Text("Запись микрофона и определение фаз сна не используются.", style = MaterialTheme.typography.bodySmall) }
                 }
                 2 -> {
+                    item { OutlinedButton(onClick = { tab = 1 }) { Text("Сон") } }
                     item { Text("Твои пробуждения", style = MaterialTheme.typography.headlineLarge); Text("Статистика взаимодействий, а не оценка физиологического бодрствования.") }
                     item { var days by rememberSaveable { mutableIntStateOf(7) }; Row { listOf(7,30).forEach { n -> FilterChip(selected = days == n, onClick = { days=n }, label = { Text("$n дней") }, modifier = Modifier.padding(end=8.dp)) } }; val recent = runs.filter { it.firedAt >= calendarNow.longValue - days*86400000L && it.firedAt > 0 }; StatsCard(recent); MiniBars((days-1 downTo 0).map { back -> val d = LocalDate.now().minusDays(back.toLong()); recent.count { Instant.ofEpochMilli(it.firedAt).atZone(ZoneId.systemDefault()).toLocalDate() == d }.toFloat() }) }
                     item { ru.podyom.statistics.WakeCalendar(runs) }
@@ -247,7 +255,7 @@ import java.util.UUID
                 }
                 3 -> {
                     item { Text("Как тебе удобно", style = MaterialTheme.typography.headlineLarge) }
-                    item { ToggleRow("Светлая тема", settings.light, vm::light); ToggleRow("24-часовой формат", settings.clock24, vm::clock24) }
+                    item { Text("Оформление", style = MaterialTheme.typography.titleMedium); listOf("Системная", "Светлая", "Тёмная").forEachIndexed { index, label -> FilterChip(selected = index == (if (settings.systemTheme) 0 else if (settings.light) 1 else 2), onClick = { if (index == 0) vm.systemTheme() else vm.light(index == 1) }, label = { Text(label) }) }; ToggleRow("24-часовой формат", settings.clock24, vm::clock24) }
                     item {
                         ToggleRow("Не накапливать пропущенные будильники", settings.deduplicate, vm::deduplicate)
                         Text("Следующий обычный будильник заменит прежнее незавершённое задание в пределах 90 минут одного дня.", style = MaterialTheme.typography.bodySmall)

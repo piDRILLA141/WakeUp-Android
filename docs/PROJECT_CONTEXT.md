@@ -9,10 +9,9 @@ API и разрешение INTERNET сейчас исключены. Цель �
 отдельного согласования.
 
 Рабочая ветка `build/downloadable-debug-apk`. В `main` зарегистрирован ручной workflow
-подписи. Текущая версия 0.6.0 (`versionCode 6`, `ru.podyom`), Android 9+,
+подписи. База этапа D — 0.6.0 (`versionCode 6`, `ru.podyom`), Android 9+,
 compile/target SDK 36, Gradle 8.13, JDK 21. Этап C прошёл автоматические проверки.
-Текущая задача — проверенная отладочная сборка с постоянной подписью. Этап D
-начинается после согласования визуальной концепции.
+Владелец утвердил Dawn / Рассвет для 0.7.0. D1 добавляет палитру, пейзаж, три раздела и системную тему. Далее D2 — медиа и копирование, D3 — звук, аудит и CI.
 
 ## Что работает
 
@@ -72,11 +71,7 @@ compile/target SDK 36, Gradle 8.13, JDK 21. Этап C прошёл автома
   [Первый запуск](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47127752973) ·
   [Контрольная сборка](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47132893434) ·
   [CI рабочей ветки](https://github.com/piDRILLA141/WakeUp-Android/actions/workflows/android.yml?query=branch%3Abuild%2Fdownloadable-debug-apk).
-- Для первой постоянной отладочной подписи требуется одобрение владельца
-  в `release-signing`. После сборки нужно проверить отпечаток сертификата и SHA-256
-  фактического APK. [Запуски постоянной подписи](https://github.com/piDRILLA141/WakeUp-Android/actions/workflows/persistent-apk-signing.yml).
-- После подписи — согласование концепции 0.7.0, затем редизайн, оптимизация 0.8.0,
-  физическая бета 0.9.0, исправления 0.9.x и подготовка release-сборки 1.0.0.
+- Постоянная подпись 0.6.0 завершена. [Сборка](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47135348219).
   Публикация, настройки защиты, ключи, разрушительные операции и изменение концепции
   требуют отдельного согласования.
 

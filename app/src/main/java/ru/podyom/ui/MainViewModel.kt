@@ -171,6 +171,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.engine.save(p, PrivateAlarm(title = if (fast) "Тест проверки пробуждения" else "Тест будильника"), System.currentTimeMillis() + 10_000)
         messages.emit("Настоящий системный будильник установлен через 10 секунд")
     }
+    fun systemTheme() = action { app.settings.systemTheme(true) }
     fun light(value: Boolean) = action { app.settings.light(value) }
     fun clock24(value: Boolean) = action { app.settings.clock24(value) }
     fun seen() = action { app.settings.seen() }
@@ -214,7 +215,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         backup.sleepReminder?.let { app.sleepReminders.configure(it) }
         app.settings.deduplicate(backup.settings.deduplicate)
-        app.settings.light(backup.settings.light); app.settings.clock24(backup.settings.clock24); app.settings.enhanced(backup.settings.enhancedCheck)
+        app.settings.light(backup.settings.light); app.settings.systemTheme(backup.settings.systemTheme); app.settings.clock24(backup.settings.clock24); app.settings.enhanced(backup.settings.enhancedCheck)
         messages.emit("Импортировано ${backup.alarms.size}. Включите нужные будильники. Выберите файлы мелодий и снимите фотоэталоны заново")
     }
 }
