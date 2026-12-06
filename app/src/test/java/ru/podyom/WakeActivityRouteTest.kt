@@ -17,6 +17,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import ru.podyom.alarm.AlarmNotifications
 import ru.podyom.core.*
+import ru.podyom.data.model
 import ru.podyom.data.row
 import ru.podyom.ringing.RingingActivity
 import ru.podyom.wakecheck.CheckRoute
@@ -121,4 +122,79 @@ class WakeActivityRouteTest {
             captureThemes(activity.get().window.decorView, "ringing-task")
         }
     }
+    @Test fun anOldCheckIntentStillHostsTheCurrentCheckAfterBackgroundAndRecreation() {
+        val app = RuntimeEnvironment.getApplication() as App
+        val now = System.currentTimeMillis()
+        val previous = storedCheck(app, now + 60_000)
+        val oldIntent = pendingIntent(app, previous)
+        val nextCheck = previous.copy(checkIndex = 1, version = previous.version + 2,
+            deadline = now + 95_000, eventAt = now + 95_000)
+        Robolectric.buildActivity(RingingActivity::class.java, oldIntent).setup().use { activity ->
+            waitForText("ДА, Я ПРОСНУЛСЯ")
+            activity.pause().stop()
+            runBlocking { app.runtime.dao().putRun(nextCheck.row()) }
+            activity.restart().resume().visible()
+            activity.recreate()
+            activity.newIntent(oldIntent)
+            activity.newIntent(oldIntent)
+            waitForText("ДА, Я ПРОСНУЛСЯ")
+            compose.onAllNodesWithText("ДА, Я ПРОСНУЛСЯ").assertCountEquals(1)
+            assertEquals(nextCheck, runBlocking { app.engine.snapshot().single { it.id == nextCheck.id } })
+            compose.onNodeWithText("ДА, Я ПРОСНУЛСЯ").performClick()
+            waitForText("Пробуждение подтверждено")
+            activity.newIntent(oldIntent)
+            compose.onNodeWithText("ДА, Я ПРОСНУЛСЯ").assertDoesNotExist()
+            compose.onNodeWithText("Начать задание").assertDoesNotExist()
+            assertEquals(RunState.COMPLETED, runBlocking { app.runtime.dao().run(previous.id)!!.model().state })
+        }
+    }
+
+    @Test fun reopeningTheOriginalRingDoesNotRestartAMissionOrChangeTheCheckDeadline() {
+        val app = RuntimeEnvironment.getApplication() as App
+        val now = System.currentTimeMillis()
+        var clock = now
+        val engine = ru.podyom.alarm.AlarmEngine(app, clock = { clock })
+        val plan = AlarmPlan("recents-alarm", missions = listOf(MissionSpec(MissionKind.MATH, 1)))
+        val ring = AlarmRun("recents-run", plan, now, state = RunState.RINGING, firedAt = now)
+        runBlocking { app.runtime.dao().putRun(ring.row()) }
+        val intent = Intent(app, RingingActivity::class.java).putExtra("runId", ring.id)
+        fun current() = runBlocking { app.runtime.dao().run(ring.id)!!.model() }
+        Robolectric.buildActivity(RingingActivity::class.java, intent).setup().use { activity ->
+            waitForText("Начать задание")
+            compose.onNodeWithText("Начать задание").performClick()
+            waitForText("Проверить")
+            val mission = current()
+            compose.onNodeWithText("Ответ").performTextReplacement(
+                Missions.math(Missions.challengeSeed(mission), mission.mission.difficulty).answer.toString())
+            compose.onNodeWithText("Проверить").performScrollTo().performClick()
+            waitForText("Проверка впереди")
+            val waiting = current()
+            activity.pause().stop()
+            activity.restart().resume().visible()
+            waitForText("Проверка впереди")
+            assertEquals(waiting, current())
+            activity.pause().stop()
+            clock = waiting.eventAt
+            runBlocking { engine.event(ring.id, waiting.version) }
+            val active = current()
+            activity.restart().resume().visible()
+            activity.newIntent(intent)
+            waitForText("ДА, Я ПРОСНУЛСЯ")
+            assertEquals(waiting.eventAt + plan.confirmSeconds * 1000L, active.deadline)
+            assertEquals(active, current())
+            activity.pause().stop()
+            clock = active.deadline
+            runBlocking {
+                engine.event(ring.id, active.version)
+                engine.event(ring.id, active.version)
+                assertEquals(CheckConfirmation.EXPIRED, engine.confirmWake(active.checkKey))
+            }
+            activity.restart().resume().visible()
+            waitForText("Начать задание")
+            assertEquals(RunState.RE_RINGING, current().state)
+            assertEquals(1, current().cycle)
+            assertEquals(1, current().missedChecks)
+        }
+    }
+
 }

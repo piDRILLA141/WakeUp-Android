@@ -43,8 +43,20 @@ fun remainingText(deadline:Long,now:Long):String {
         TextButton(onClick=onEmergency) {Text("Аварийное завершение")}
     }
 }
-@Composable fun ActiveWakeCheckHost(runs:List<AlarmRun>,confirm:(CheckKey,String)->Unit,cancel:(CheckKey)->Unit,excludeId:String?=null,confirming:CheckKey?=null) {
-    val run = nextActiveCheck(runs, System.currentTimeMillis(), excludeId) ?: return
+@Composable
+fun ActiveWakeCheckHost(
+    runs: List<AlarmRun>, confirm: (CheckKey, String) -> Unit, cancel: (CheckKey) -> Unit,
+    confirming: CheckKey? = null,
+) {
+    var expiredAt by remember { mutableLongStateOf(0L) }
+    val run = nextActiveCheck(runs, maxOf(expiredAt, System.currentTimeMillis())) ?: return
+    LaunchedEffect(run.checkKey, run.deadline) {
+        while (System.currentTimeMillis() < run.deadline) {
+            delay((run.deadline - System.currentTimeMillis()).coerceAtLeast(1L))
+        }
+        // A foreground dialog yields at the deadline even before Room reports the next state.
+        expiredAt = run.deadline
+    }
     var emergency by rememberSaveable(run.id, run.cycle, run.checkIndex){mutableStateOf(false)}
     var phrase by rememberSaveable(run.id, run.cycle, run.checkIndex){mutableStateOf("")}
     var answerError by rememberSaveable(run.id,run.checkIndex,run.cycle){mutableStateOf(false)}
