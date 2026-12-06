@@ -46,11 +46,14 @@ import java.time.format.DateTimeFormatter
     LaunchedEffect(route?.key, run?.plan?.privateKey, unlockRevision) {
         private = run?.let { vm.profile(it.plan.privateKey) }
     }
+    val routePage = route?.let { checkPage(it.key, loaded, now) }
+    val inlineCheck = if (route != null) routePage == CheckPage.ACTIVE
+        else run?.state == RunState.WAKE_CHECK_ACTIVE && run.deadline > now
     val showEventCountdown = route == null && (run?.state == RunState.WAITING_WAKE_CHECK || run?.state == RunState.SNOOZED)
-    LaunchedEffect(route?.key, run?.deadline, run?.eventAt, showEventCountdown) {
+    LaunchedEffect(route?.key, run?.state, run?.deadline, run?.eventAt, showEventCountdown) {
         now = System.currentTimeMillis()
         val remaining = (run?.deadline ?: 0L) - now
-        if (route != null && remaining > 0) {
+        if (run?.state == RunState.WAKE_CHECK_ACTIVE && remaining > 0) {
             delay(remaining)
             now = System.currentTimeMillis()
         } else if (showEventCountdown) {
@@ -71,7 +74,7 @@ import java.time.format.DateTimeFormatter
         Box(Modifier.fillMaxSize()) {
             val cameraMission = run?.state == RunState.MISSION_RUNNING && run.mission.kind in setOf(MissionKind.PHOTO, MissionKind.QR)
             val activeVideo = private?.takeIf { it.videoUri.isNotEmpty() && !cameraMission &&
-                (run?.sounding == true || run?.state == RunState.WAKE_CHECK_ACTIVE) }
+                (inlineCheck || (run?.sounding == true && route == null)) }
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) { DawnLandscape() }
             activeVideo?.let { AlarmVideo(it, Modifier.matchParentSize()) }
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -81,7 +84,7 @@ import java.time.format.DateTimeFormatter
                     Text("ПОДЪЁМ",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelLarge)
                     Text(clockTime.format(DateTimeFormatter.ofPattern(if (clock24) "HH:mm" else "hh:mm a", java.util.Locale.forLanguageTag("ru"))),style=MaterialTheme.typography.displayLarge)
                     if (route != null) {
-                        when (checkPage(route.key, loaded, now)) {
+                        when (checkNotNull(routePage)) {
                             CheckPage.ACTIVE -> if (run != null) {
                                 ru.podyom.wakecheck.WakeCheckPanel(run, { vm.confirm(route.key, it) },
                                     { emergency = true }, busy = confirming == route.key)
@@ -98,7 +101,7 @@ import java.time.format.DateTimeFormatter
                             CheckPage.MISSING -> Text("Проверка не найдена")
                             CheckPage.CHANGED -> Text("Это уведомление больше не относится к текущей проверке")
                         }
-                        if (checkPage(route.key, loaded, now) != CheckPage.ACTIVE) {
+                        if (!inlineCheck) {
                             TextButton(onClick = onClose) { Text("Закрыть экран") }
                         }
                         return@foreground
@@ -154,8 +157,9 @@ import java.time.format.DateTimeFormatter
             }
         }
     }
-    if (route == null && run?.state != RunState.WAKE_CHECK_ACTIVE) {
-        ru.podyom.wakecheck.ActiveWakeCheckHost(runs, vm::confirm, vm::cancelCheck, excludeId = id, confirming = confirming)
+    // A saved check route is historical once its key stops matching. Keep hosting the current check.
+    if (!inlineCheck) {
+        ru.podyom.wakecheck.ActiveWakeCheckHost(runs, vm::confirm, vm::cancelCheck, confirming = confirming)
     }
     if (queuedConfirmation.isNotEmpty()) AlertDialog(
         onDismissRequest = { queuedConfirmation = emptyList() },
@@ -167,7 +171,7 @@ import java.time.format.DateTimeFormatter
         }) { Text("Завершить звонки") } },
         dismissButton = { TextButton(onClick = { queuedConfirmation = emptyList() }) { Text("Отмена") } },
     )
-    if(emergency) AlertDialog(onDismissRequest={emergency=false},title={Text("Завершить текущий звонок и проверки?")},text={Column {Text("Если вам плохо или задание недоступно, можно остановиться. Введите «ЗАВЕРШИТЬ». Случай сохранится в истории без штрафов.");OutlinedTextField(phrase,{phrase=it},label={Text("Подтверждение")})}},confirmButton={TextButton(onClick={if (route != null) vm.cancelCheck(route.key) else if (run?.state == RunState.WAKE_CHECK_ACTIVE) vm.cancelCheck(run.checkKey) else vm.cancel(id);emergency=false},enabled=phrase.trim()=="ЗАВЕРШИТЬ"){Text("Завершить")}},dismissButton={TextButton(onClick={emergency=false}){Text("Вернуться")}})
+    if(emergency && (inlineCheck || route == null && run?.terminal == false)) AlertDialog(onDismissRequest={emergency=false},title={Text("Завершить текущий звонок и проверки?")},text={Column {Text("Если вам плохо или задание недоступно, можно остановиться. Введите «ЗАВЕРШИТЬ». Случай сохранится в истории без штрафов.");OutlinedTextField(phrase,{phrase=it},label={Text("Подтверждение")})}},confirmButton={TextButton(onClick={if (route != null) vm.cancelCheck(route.key) else if (run?.state == RunState.WAKE_CHECK_ACTIVE) vm.cancelCheck(run.checkKey) else vm.cancel(id);emergency=false},enabled=phrase.trim()=="ЗАВЕРШИТЬ"){Text("Завершить")}},dismissButton={TextButton(onClick={emergency=false}){Text("Вернуться")}})
 }
 @Composable internal fun MissionPanel(spec: MissionSpec, seed: Int, private: PrivateAlarm?,
     onAnswer: (String) -> Unit, onMovement: (Int) -> Unit, fallback: () -> Unit) {

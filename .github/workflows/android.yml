@@ -55,12 +55,12 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/build/downloadable-debug-apk' }}
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Download published 0.6.0 APK for certificate comparison
+      - name: Download published 0.7.0 APK for certificate comparison
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: podyom-debug-apk
-          run-id: 47135288128
+          run-id: 47538136699
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/podyom/previous
       - name: Cache Robolectric Android 16 runtime
@@ -94,9 +94,9 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/podyom-debug.apk
           ./scripts/signing-report.sh dist/podyom-debug.apk "$RUNNER_TEMP/podyom/signing" "$RUNNER_TEMP/podyom/previous/podyom-debug.apk"
-          cp docs/DAWN_0.7.0.md "$RUNNER_TEMP/podyom/signing/"
+          cp docs/DAWN_0.7.0.md docs/FIXES_0.7.1.md "$RUNNER_TEMP/podyom/signing/"
           cp "$RUNNER_TEMP/podyom/signing/SIGNING.md" dist/
-          cp docs/DAWN_0.7.0.md dist/
+          cp docs/DAWN_0.7.0.md docs/FIXES_0.7.1.md dist/
           cd dist
           sha256sum podyom-debug.apk > SHA256SUMS
       - name: Upload installable debug APK

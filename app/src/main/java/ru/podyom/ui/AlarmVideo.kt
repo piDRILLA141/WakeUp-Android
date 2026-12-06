@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -12,9 +14,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.view.get
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -62,7 +66,9 @@ internal fun VideoChoice(profile: PrivateAlarm, allowInheritance: Boolean, chang
                 info?.second?.let { Image(it.asImageBitmap(), null, Modifier.size(128.dp, 72.dp)) }
                 Text(info?.let { "Длительность · %d:%02d".format(it.first / 60000, it.first / 1000 % 60) } ?: "Если файл недоступен, выберите видео заново")
                 TextButton(onClick = { preview = !preview }) { Text(if (preview) "Закрыть предпросмотр" else "Предпросмотр видео") }
-                if (preview) AlarmVideo(profile, Modifier.fillMaxWidth().height(160.dp))
+                if (preview) Box(Modifier.fillMaxWidth().height(160.dp)) {
+                    AlarmVideo(profile, Modifier.matchParentSize())
+                }
                 ToggleRow("Уместить видео целиком", profile.fitVideo) { change(profile.copy(fitVideo = it)) }
                 TextButton(onClick = { change(profile.copy(videoUri = "")) }) { Text("Убрать видео") }
             }
@@ -81,9 +87,26 @@ internal fun AlarmVideo(profile: PrivateAlarm, modifier: Modifier) {
     val uri = remember(profile.videoUri) { context.readableVideo(profile.videoUri) } ?: return
     var failed by remember(uri) { mutableStateOf(false) }
     if (failed) return
-    key(uri, profile.fitVideo) {
-        AndroidView(modifier = modifier, factory = { host ->
-            MutedVideoView(host, uri, profile.fitVideo) { failed = true }
-        }, onRelease = { it.close() }, update = {})
+    key(uri) {
+        AlarmVideoSurface(uri, profile.fitVideo, modifier) { failed = true }
     }
+}
+
+/** Clip both the Compose layer and its native child. TextureView transforms can extend past its layout. */
+@Composable
+internal fun AlarmVideoSurface(uri: Uri, fit: Boolean, modifier: Modifier, unavailable: () -> Unit) {
+    val onUnavailable by rememberUpdatedState(unavailable)
+    AndroidView(
+        modifier = modifier.clipToBounds(),
+        factory = { host ->
+            FrameLayout(host).apply {
+                outlineProvider = ViewOutlineProvider.BOUNDS
+                clipToOutline = true
+                addView(MutedVideoView(host, uri, fit) { onUnavailable() },
+                    FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
+        },
+        update = { (it[0] as MutedVideoView).setFit(fit) },
+        onRelease = { (it[0] as MutedVideoView).close() },
+    )
 }
