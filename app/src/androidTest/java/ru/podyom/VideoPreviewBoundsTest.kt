@@ -82,20 +82,20 @@ class VideoPreviewBoundsTest {
             compose.setContent {
                 PodyomTheme(false) {
                     CompositionLocalProvider(LocalContentColor provides androidx.compose.ui.graphics.Color.White) {
-                    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)
-                        .verticalScroll(rememberScrollState()).padding(16.dp)) {
-                        TextButton(onClick = { uri.value = null }) { Text("Закрыть предпросмотр") }
-                        Box(Modifier.width(216.dp).height(128.dp).testTag("video-viewport")) {
-                            uri.value?.let { source ->
-                                androidx.compose.runtime.key(source) {
-                                    AlarmVideoSurface(source, fit.value, Modifier.matchParentSize()) { decoderFailed.value = true }
+                        Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)
+                            .verticalScroll(rememberScrollState()).padding(16.dp)) {
+                            TextButton(onClick = { uri.value = null }) { Text("Закрыть предпросмотр") }
+                            Box(Modifier.width(216.dp).height(128.dp).testTag("video-viewport")) {
+                                uri.value?.let { source ->
+                                    androidx.compose.runtime.key(source) {
+                                        AlarmVideoSurface(source, fit.value, Modifier.matchParentSize()) { decoderFailed.value = true }
+                                    }
                                 }
                             }
+                            ToggleRow("Уместить видео целиком", fit.value) { fit.value = it }
+                            Spacer(Modifier.height(600.dp))
+                            TextButton(onClick = { uri.value = null }) { Text("Убрать видео") }
                         }
-                        ToggleRow("Уместить видео целиком", fit.value) { fit.value = it }
-                        Spacer(Modifier.height(600.dp))
-                        TextButton(onClick = { uri.value = null }) { Text("Убрать видео") }
-                    }
                     }
                 }
             }

@@ -29,16 +29,16 @@ if [[ "$api_level" == 30 ]]; then
   adb shell wm size 720x1280
   adb shell wm density 320
 fi
+output="app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected"
 gradle_status=0
 ./gradlew :app:connectedDebugAndroidTest --console=plain || gradle_status=$?
 if [[ -d app/build/outputs/androidTest-results/connected ]]; then
   mkdir -p "app/build/instrumentation-api$api_level"
   cp -r app/build/outputs/androidTest-results/connected/. "app/build/instrumentation-api$api_level/"
 fi
-output="app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected"
 if [[ -d "$output" ]]; then
   evidence="app/build/instrumentation-api$api_level/preview-evidence"
   mkdir -p "$evidence"
-  find "$output" -path '*/preview-evidence/*.png' -type f -exec cp {} "$evidence/" +
+  find "$output" -path '*/preview-evidence/*.png' -type f -exec cp -t "$evidence" {} +
 fi
 exit "$gradle_status"
