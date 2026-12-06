@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +58,9 @@ class VideoPreviewBoundsTest {
             if (image != null) {
                 try {
                     if (valid(image)) {
-                        val folder = File(context.filesDir, "preview-evidence").apply { mkdirs() }
+                        val destination = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+                            ?.let(::File) ?: context.filesDir
+                        val folder = File(destination, "preview-evidence").apply { mkdirs() }
                         File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
                         return
                     }
@@ -77,6 +81,7 @@ class VideoPreviewBoundsTest {
         try {
             compose.setContent {
                 PodyomTheme(false) {
+                    CompositionLocalProvider(LocalContentColor provides androidx.compose.ui.graphics.Color.White) {
                     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)
                         .verticalScroll(rememberScrollState()).padding(16.dp)) {
                         TextButton(onClick = { uri.value = null }) { Text("Закрыть предпросмотр") }
@@ -90,6 +95,7 @@ class VideoPreviewBoundsTest {
                         ToggleRow("Уместить видео целиком", fit.value) { fit.value = it }
                         Spacer(Modifier.height(600.dp))
                         TextButton(onClick = { uri.value = null }) { Text("Убрать видео") }
+                    }
                     }
                 }
             }
@@ -133,9 +139,11 @@ class VideoPreviewBoundsTest {
                 val worker = Thread.getAllStackTraces().keys.single { it !in before && it.name == "alarm-video" }
                 repeat(3) { compose.onNodeWithText("Уместить видео целиком").performClick() }
                 assertSame(worker, Thread.getAllStackTraces().keys.single { it !in before && it.name == "alarm-video" })
-                compose.onNodeWithText("Убрать видео").performScrollTo().assertIsDisplayed().performClick()
-                worker.join(3000)
-                assertFalse(worker.isAlive)
+                compose.onNodeWithText("Убрать видео").performScrollTo().assertIsDisplayed()
+                    .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                compose.runOnIdle { assertNull("The removal action must close the preview", uri.value) }
+                worker.join(5000)
+                assertFalse("The decoder worker for $shape must stop after removal", worker.isAlive)
                 compose.onNodeWithText("Закрыть предпросмотр").performScrollTo().assertIsDisplayed()
             }
         } finally { clips.values.forEach { resolver.delete(it, null, null) } }

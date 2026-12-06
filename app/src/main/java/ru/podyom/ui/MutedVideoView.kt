@@ -85,6 +85,11 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
         handler.post { try { releaseDecoder() } finally { texture.release() } }
         return false
     }
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        close()
+    }
+
     fun close() {
         if (closed) return
         closed = true

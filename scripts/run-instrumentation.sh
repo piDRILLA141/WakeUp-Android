@@ -35,14 +35,10 @@ if [[ -d app/build/outputs/androidTest-results/connected ]]; then
   mkdir -p "app/build/instrumentation-api$api_level"
   cp -r app/build/outputs/androidTest-results/connected/. "app/build/instrumentation-api$api_level/"
 fi
-evidence="app/build/instrumentation-api$api_level/preview-evidence"
-mkdir -p "$evidence"
-for shape in portrait landscape square; do
-  for mode in fill fit; do
-    screenshot="$shape-$mode.png"
-    if ! adb exec-out run-as ru.podyom cat "files/preview-evidence/$screenshot" > "$evidence/$screenshot" || [[ ! -s "$evidence/$screenshot" ]]; then
-      rm -f "$evidence/$screenshot"
-    fi
-  done
-done
+output="app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected"
+if [[ -d "$output" ]]; then
+  evidence="app/build/instrumentation-api$api_level/preview-evidence"
+  mkdir -p "$evidence"
+  find "$output" -path '*/preview-evidence/*.png' -type f -exec cp {} "$evidence/" +
+fi
 exit "$gradle_status"
