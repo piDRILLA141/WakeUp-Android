@@ -121,14 +121,17 @@ class WakeActivityRouteTest {
             waitForText("Проверить")
             captureThemes(activity.get().window.decorView, "ringing-task")
         }
+        runBlocking { app.engine.update(first.id) { run, now -> WakeMachine.cancel(run, now) } }
+        oldCheckIntentHostsTheCurrentCheck(app)
+        openingOriginalRingPreservesMissionCompletionAndDeadline(app)
     }
-    @Test fun anOldCheckIntentStillHostsTheCurrentCheckAfterBackgroundAndRecreation() {
-        val app = RuntimeEnvironment.getApplication() as App
+    private fun oldCheckIntentHostsTheCurrentCheck(app: App) {
         val now = System.currentTimeMillis()
         val original = storedCheck(app, now + 60_000)
         val previous = original.copy(plan = original.plan.copy(checkCount = 2))
         runBlocking { app.runtime.dao().putRun(previous.row()) }
         val oldIntent = pendingIntent(app, previous)
+        assertEquals(previous, runBlocking { app.engine.snapshot().first { it.id == previous.id } })
         val nextCheck = previous.copy(checkIndex = 1, version = previous.version + 2,
             deadline = now + 95_000, eventAt = now + 95_000)
         Robolectric.buildActivity(RingingActivity::class.java, oldIntent).setup().use { activity ->
@@ -151,8 +154,7 @@ class WakeActivityRouteTest {
         }
     }
 
-    @Test fun reopeningTheOriginalRingDoesNotRestartAMissionOrChangeTheCheckDeadline() {
-        val app = RuntimeEnvironment.getApplication() as App
+    private fun openingOriginalRingPreservesMissionCompletionAndDeadline(app: App) {
         val now = System.currentTimeMillis()
         org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
         var clock = now
@@ -162,6 +164,7 @@ class WakeActivityRouteTest {
         runBlocking { app.runtime.dao().putRun(ring.row()) }
         val intent = Intent(app, RingingActivity::class.java).putExtra("runId", ring.id)
         fun current() = runBlocking { app.runtime.dao().run(ring.id)!!.model() }
+        assertEquals(ring, current())
         Robolectric.buildActivity(RingingActivity::class.java, intent).setup().use { activity ->
             waitForText("Начать задание")
             compose.onNodeWithText("Начать задание").performClick()
