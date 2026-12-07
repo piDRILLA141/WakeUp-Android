@@ -12,7 +12,7 @@ internal fun nextAlarmForSummary(runs: List<AlarmRun>, failed: Set<String>, now:
 
 internal fun timeUntilAlarm(remaining: Long): String {
     if (remaining < MINUTE_MS) return "Меньше минуты"
-    val minutes = remaining / MINUTE_MS
+    val minutes = (remaining - 1) / MINUTE_MS + 1
     val hours = minutes / 60
     return when {
         hours == 0L -> "Через $minutes мин"
@@ -24,6 +24,10 @@ internal fun timeUntilAlarm(remaining: Long): String {
 internal fun nextSummaryTick(now: Long, eventAt: Long?): Long {
     val clockTick = MINUTE_MS - Math.floorMod(now, MINUTE_MS)
     val remaining = eventAt?.minus(now)?.takeIf { it > 0 } ?: return clockTick
-    val countdownTick = if (remaining < MINUTE_MS) remaining else remaining % MINUTE_MS + 1
+    val countdownTick = when {
+        remaining < MINUTE_MS -> remaining
+        remaining == MINUTE_MS -> 1L
+        else -> (remaining - 1) % MINUTE_MS + 1
+    }
     return minOf(clockTick, countdownTick)
 }

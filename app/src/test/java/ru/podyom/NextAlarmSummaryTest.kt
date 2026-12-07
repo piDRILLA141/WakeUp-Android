@@ -36,12 +36,14 @@ class NextAlarmSummaryTest {
     }
 
     @Test fun relativeMinutesTickAtTheActualEventBoundaryAndReachUnderAMinute() {
+        assertEquals("Через 6 ч", timeUntilAlarm(21_599_999L))
         assertEquals("Через 1 ч 5 мин", timeUntilAlarm(3_900_000L))
         assertEquals("Через 20 мин", timeUntilAlarm(1_200_000L))
         assertEquals("Через 1 мин", timeUntilAlarm(60_000L))
         assertEquals("Меньше минуты", timeUntilAlarm(59_999L))
         val now = 15_000L
-        assertEquals(1_001L, nextSummaryTick(now, now + 61_000L))
+        assertEquals(1_000L, nextSummaryTick(now, now + 61_000L))
+        assertEquals(1L, nextSummaryTick(now, now + 60_000L))
         assertEquals(4_000L, nextSummaryTick(now, now + 4_000L))
         assertEquals(45_000L, nextSummaryTick(now, null))
     }
