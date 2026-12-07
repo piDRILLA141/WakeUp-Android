@@ -56,7 +56,7 @@ class WakeActivityRouteTest {
         fun captureThemes(view: android.view.View, name: String) {
             for (day in listOf(false, true)) {
                 runBlocking { app.settings.light(day) }
-                val expected = if (day) android.graphics.Color.WHITE else android.graphics.Color.rgb(27, 48, 66)
+                val expected = if (day) android.graphics.Color.rgb(234, 245, 252) else android.graphics.Color.rgb(13, 25, 40)
                 compose.waitUntil(8_000) {
                     compose.runOnIdle {
                         val sample = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
