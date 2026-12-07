@@ -26,7 +26,8 @@ import ru.podyom.ringing.RingingActivity
 import ru.podyom.ui.MainActivity
 import ru.podyom.wakecheck.CheckRoute
 import java.io.File
-import java.time.LocalTime
+import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -93,14 +94,14 @@ class DawnScreenVisualTest {
     }
 
     @Test fun homeRingingAndWakeCheckMatchVisualReferenceRegionsInBothThemes() {
-        val next = LocalTime.now().plusHours(6)
-        val plan = AlarmPlan("visual-home", hour = next.hour, minute = next.minute)
-        val now = System.currentTimeMillis()
+        val nextAt = System.currentTimeMillis() + 21_600_000L
+        val time = Instant.ofEpochMilli(nextAt).atZone(ZoneId.systemDefault())
+        val plan = AlarmPlan("visual-home", hour = time.hour, minute = time.minute, oneShotAt = nextAt)
         runBlocking {
             app.settings.seen()
             app.settings.markWakeSessionsSeen()
             app.settings.clock24(true)
-            app.engine.save(plan, PrivateAlarm(title = "Новое утро"), testAt = now + 21_645_000L)
+            app.engine.save(plan, PrivateAlarm(title = "Новое утро"))
         }
         try {
             for (light in listOf(false, true)) {
@@ -144,19 +145,23 @@ class DawnScreenVisualTest {
         try {
             ActivityScenario.launch<RingingActivity>(intent).use { scenario ->
                 val label = waitFor(compose.onNodeWithTag("ringing-brand"))
-                val action = waitFor(compose.onNodeWithText(if (check) "ДА, Я ПРОСНУЛСЯ" else "Начать задание"))
+                val button = compose.onNodeWithText(if (check) "ДА, Я ПРОСНУЛСЯ" else "Начать задание")
+                val action = waitFor(button)
                 val geom = geometry(scenario, light)
                 val labelTop = geom.y(label.top)
-                assertEquals(36f, (labelTop - geom.safeTop) / geom.density, 3f)
+                val labelOffset = (labelTop - geom.safeTop) / geom.density
+                assertTrue("Unexpected header position: $labelOffset dp", labelOffset in 33f..52f)
                 assertTrue(action.top > label.bottom)
+                assertEquals("Primary action must fit completely on screen", button.fetchSemanticsNode().size.height.toFloat(),
+                    action.height, geom.density)
                 val surface = if (light) Color.WHITE else Color.rgb(27, 48, 66)
                 screenshot("${if (check) "wake-check" else "ringing"}-$theme") { bitmap ->
-                    // Sample the strip above the brand and between the brand and the clock.
-                    // Dynamic time, status icons, and text antialiasing are outside these regions.
+                    // Leave the clock and brand (including large-font layouts) outside the color comparison.
                     val step = geom.density.roundToInt().coerceAtLeast(1)
                     val safeTop = geom.safeTop + 2 * step
                     val brandX = geom.x(label.left)
-                    (safeTop until labelTop - step step step).all { y ->
+                    val endOfPlainBackground = geom.safeTop + (20 * geom.density).roundToInt()
+                    (safeTop until endOfPlainBackground step step).all { y ->
                         (brandX until (bitmap.width - brandX) step (4 * step)).all { x ->
                             closeColor(bitmap.getPixel(x, y), surface)
                         }

@@ -81,9 +81,7 @@ import java.time.format.DateTimeFormatter
             Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .92f), MaterialTheme.shapes.large)
                     .padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) foreground@{
-                    Text("ПОДЪЁМ", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.testTag("ringing-brand"))
-                    Text(clockTime.format(DateTimeFormatter.ofPattern(if (clock24) "HH:mm" else "hh:mm a", java.util.Locale.forLanguageTag("ru"))),style=MaterialTheme.typography.displayLarge)
+                    AlarmScreenHeader(clockTime, clock24, compact = inlineCheck)
                     if (route != null) {
                         when (checkNotNull(routePage)) {
                             CheckPage.ACTIVE -> if (run != null) {
@@ -174,6 +172,25 @@ import java.time.format.DateTimeFormatter
     )
     if(emergency && (inlineCheck || route == null && run?.terminal == false)) AlertDialog(onDismissRequest={emergency=false},title={Text("Завершить текущий звонок и проверки?")},text={Column {Text("Если вам плохо или задание недоступно, можно остановиться. Введите «ЗАВЕРШИТЬ». Случай сохранится в истории без штрафов.");OutlinedTextField(phrase,{phrase=it},label={Text("Подтверждение")})}},confirmButton={TextButton(onClick={if (route != null) vm.cancelCheck(route.key) else if (run?.state == RunState.WAKE_CHECK_ACTIVE) vm.cancelCheck(run.checkKey) else vm.cancel(id);emergency=false},enabled=phrase.trim()=="ЗАВЕРШИТЬ"){Text("Завершить")}},dismissButton={TextButton(onClick={emergency=false}){Text("Вернуться")}})
 }
+@Composable
+private fun AlarmScreenHeader(time: LocalTime, clock24: Boolean, compact: Boolean) {
+    val clock = time.format(DateTimeFormatter.ofPattern(if (clock24) "HH:mm" else "hh:mm a", java.util.Locale.forLanguageTag("ru")))
+    val brand = @Composable {
+        Text("ПОДЪЁМ", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.testTag("ringing-brand"))
+    }
+    if (compact) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            brand()
+            Text(clock, style = MaterialTheme.typography.titleLarge)
+        }
+    } else {
+        brand()
+        Text(clock, style = MaterialTheme.typography.displayLarge)
+    }
+}
+
 @Composable internal fun MissionPanel(spec: MissionSpec, seed: Int, private: PrivateAlarm?,
     onAnswer: (String) -> Unit, onMovement: (Int) -> Unit, fallback: () -> Unit) {
     var input by rememberSaveable(seed) {mutableStateOf("")}

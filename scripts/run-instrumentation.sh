@@ -24,6 +24,8 @@ timeout 210s bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
 if [[ "$api_level" == 30 ]]; then
   adb shell settings put system font_scale 1.35
   adb shell wm size 720x1280
