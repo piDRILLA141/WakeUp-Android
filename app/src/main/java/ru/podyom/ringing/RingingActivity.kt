@@ -13,6 +13,7 @@ import ru.podyom.app
 import ru.podyom.core.RingingPriority
 import ru.podyom.data.TechnicalEvent
 import ru.podyom.ui.PodyomTheme
+import ru.podyom.ui.SetSystemBarAppearance
 import ru.podyom.wakecheck.CheckRoute
 
 class RingingActivity : ComponentActivity() {
@@ -36,6 +37,7 @@ class RingingActivity : ComponentActivity() {
                 RingingPriority.next(loaded.orEmpty())?.id ?: id else id
             val settings = if (app.unlocked) app.settings.flow.collectAsStateWithLifecycle(initialValue = null).value else null
             val light = if (settings == null || settings.systemTheme) !androidx.compose.foundation.isSystemInDarkTheme() else settings.light
+            SetSystemBarAppearance(window, light)
             PodyomTheme(light) {
                 key(route?.key, active) {
                     RingingScreen(active, vm, onClose = { finish() }, route = route, clock24 = settings?.clock24 ?: true,

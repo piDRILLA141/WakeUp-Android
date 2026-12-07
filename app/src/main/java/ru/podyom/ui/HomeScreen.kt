@@ -90,13 +90,16 @@ import java.util.UUID
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val calendarNow = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val failedRuns = remember(rows) { rows.filter { it.diagnostic.isNotBlank() }.map { it.id }.toSet() }
+    val nearest = nextAlarmForSummary(runs, failedRuns, calendarNow.longValue)?.takeIf { context.app.scheduler.allowed() }
+    val nextRingAt = nearest?.eventAt
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(lifecycle) {
+    LaunchedEffect(lifecycle, nextRingAt) {
         lifecycle.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
                 val now = System.currentTimeMillis()
                 calendarNow.longValue = now
-                delay(60_000L - Math.floorMod(now, 60_000L))
+                delay(nextSummaryTick(now, nextRingAt))
             }
         }
     }
@@ -138,22 +141,22 @@ import java.util.UUID
             } else when(tab) {
                 0 -> {
                     item {
-                        val failed = rows.filter { it.diagnostic.isNotBlank() }.map { it.id }.toSet()
-                        val nearest = runs.filter { it.state in setOf(RunState.SCHEDULED, RunState.SNOOZED) &&
-                            it.eventAt > calendarNow.longValue && it.id !in failed }.minByOrNull { it.eventAt }
-                        Card {
+                        val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
+                        Card(colors = colors) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                                 Text("Подъём", style = MaterialTheme.typography.headlineLarge)
-                                if (nearest != null && context.app.scheduler.allowed()) {
-                                    val local = Instant.ofEpochMilli(nearest.eventAt).atZone(ZoneId.systemDefault())
+                                if (nextRingAt != null) {
+                                    val local = Instant.ofEpochMilli(nextRingAt).atZone(ZoneId.systemDefault())
                                     val locale = java.util.Locale.forLanguageTag("ru")
                                     Text("Ближайший звонок · " + local.format(DateTimeFormatter.ofPattern("EEE, d MMM", locale)),
                                         style = MaterialTheme.typography.bodyMedium)
                                     Text(local.format(DateTimeFormatter.ofPattern(if (settings.clock24) "HH:mm" else "hh:mm a", locale)),
                                         style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+                                    Text(timeUntilAlarm(nextRingAt - calendarNow.longValue), style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.testTag("next-alarm-countdown"))
                                 } else Text("Нет предстоящих звонков")
                             }
-                            DawnLandscape()
+                            DawnLandscape(Modifier.testTag("home-landscape"), sky = colors.containerColor)
                         }
                     }
                     if (selecting) item {
