@@ -1,7 +1,10 @@
 package ru.podyom.ui
 
 import androidx.compose.material3.*
+import android.view.Window
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
@@ -31,4 +34,14 @@ private val Day = lightColorScheme(primary = Color(0xFF0F766E), onPrimary = Colo
             titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
         ) },
         shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(20.dp), large = RoundedCornerShape(28.dp)), content = content)
+}
+
+
+@Composable
+internal fun SetSystemBarAppearance(window: Window, light: Boolean) {
+    SideEffect {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.isAppearanceLightStatusBars = light
+        bars.isAppearanceLightNavigationBars = light
+    }
 }

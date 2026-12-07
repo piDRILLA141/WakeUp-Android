@@ -18,17 +18,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); enableEdgeToEdge()
         if (intent.action == SleepReminders.OPEN_SLEEP) vm.showSleep()
-        setContent { val settings by vm.settings.collectAsStateWithLifecycle(); PodyomTheme(if (settings.systemTheme) !androidx.compose.foundation.isSystemInDarkTheme() else settings.light) {
-            HomeScreen(vm)
-            if (settings.readySeen && !settings.wakeSessionsSeen) {
-                AlertDialog(
-                    onDismissRequest = vm::markWakeSessionsSeen,
-                    title = { Text("Одно задание для одного подъёма") },
-                    text = { Text("Если обычные будильники звонят в пределах 90 минут одного дня, следующий заменит прежнее незавершённое задание. Это можно отключить в настройках.") },
-                    confirmButton = { TextButton(onClick = vm::markWakeSessionsSeen) { Text("Понятно") } },
-                )
+        setContent {
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val light = if (settings.systemTheme) !androidx.compose.foundation.isSystemInDarkTheme() else settings.light
+            SetSystemBarAppearance(window, light)
+            PodyomTheme(light) {
+                HomeScreen(vm)
+                if (settings.readySeen && !settings.wakeSessionsSeen) {
+                    AlertDialog(
+                        onDismissRequest = vm::markWakeSessionsSeen,
+                        title = { Text("Одно задание для одного подъёма") },
+                        text = { Text("Если обычные будильники звонят в пределах 90 минут одного дня, следующий заменит прежнее незавершённое задание. Это можно отключить в настройках.") },
+                        confirmButton = { TextButton(onClick = vm::markWakeSessionsSeen) { Text("Понятно") } },
+                    )
+                }
             }
-        } }
+        }
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

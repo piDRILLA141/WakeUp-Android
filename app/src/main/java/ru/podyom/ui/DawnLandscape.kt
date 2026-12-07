@@ -10,14 +10,16 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun DawnLandscape() {
-    val sky = MaterialTheme.colorScheme.background
-    val night = MaterialTheme.colorScheme.background.luminance() < .3f
+fun DawnLandscape(
+    modifier: Modifier = Modifier,
+    sky: Color = MaterialTheme.colorScheme.background,
+) {
+    val night = sky.luminance() < .3f
     val accent = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+    Canvas(modifier.fillMaxWidth().height(64.dp)) {
         val w = size.width
         val h = size.height
-        drawRect(Brush.verticalGradient(listOf(sky, accent.copy(alpha = .18f))))
+        drawRect(Brush.verticalGradient(listOf(sky, lerp(sky, accent, .18f))))
         drawCircle(if (night) Color(0xFFE4CC9E) else Color(0xFFFFE6A7), h * .28f, Offset(w * .72f, h * .46f))
         fun ridge(color: Color, vararg heights: Float) {
             val path = Path().apply {

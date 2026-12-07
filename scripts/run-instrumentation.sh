@@ -24,9 +24,14 @@ timeout 210s bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
 if [[ "$api_level" == 30 ]]; then
   adb shell settings put system font_scale 1.35
   adb shell wm size 720x1280
+  adb shell wm density 320
+elif [[ "$api_level" == 36 ]]; then
+  adb shell wm size 864x1920
   adb shell wm density 320
 fi
 output="app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected"
@@ -40,5 +45,15 @@ if [[ -d "$output" ]]; then
   evidence="app/build/instrumentation-api$api_level/preview-evidence"
   mkdir -p "$evidence"
   find "$output" -path '*/preview-evidence/*.png' -type f -exec cp -t "$evidence" {} +
+  dawn="app/build/instrumentation-api$api_level/dawn-visual"
+  mkdir -p "$dawn"
+  find "$output" -path '*/dawn-visual/*.png' -type f -exec cp -t "$dawn" {} +
+fi
+if [[ "$gradle_status" == 0 ]]; then
+  for screen in home ringing wake-check; do
+    for theme in light dark; do
+      test -s "app/build/instrumentation-api$api_level/dawn-visual/$screen-$theme.png"
+    done
+  done
 fi
 exit "$gradle_status"

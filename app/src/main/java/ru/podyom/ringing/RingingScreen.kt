@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,18 +72,16 @@ import java.time.format.DateTimeFormatter
     }
     BackHandler {onClose()} // Leaving the screen never changes the durable state.
     Surface(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
+        // Video and controls share the safe viewport. The landscape belongs to the home card.
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
             val cameraMission = run?.state == RunState.MISSION_RUNNING && run.mission.kind in setOf(MissionKind.PHOTO, MissionKind.QR)
             val activeVideo = private?.takeIf { it.videoUri.isNotEmpty() && !cameraMission &&
                 (inlineCheck || (run?.sounding == true && route == null)) }
-            Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) { DawnLandscape() }
             activeVideo?.let { AlarmVideo(it, Modifier.matchParentSize()) }
-            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                Spacer(Modifier.height(if (route == null) 64.dp else 12.dp))
+            Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .92f), MaterialTheme.shapes.large)
                     .padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) foreground@{
-                    Text("ПОДЪЁМ",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelLarge)
-                    Text(clockTime.format(DateTimeFormatter.ofPattern(if (clock24) "HH:mm" else "hh:mm a", java.util.Locale.forLanguageTag("ru"))),style=MaterialTheme.typography.displayLarge)
+                    AlarmScreenHeader(clockTime, clock24, compact = inlineCheck)
                     if (route != null) {
                         when (checkNotNull(routePage)) {
                             CheckPage.ACTIVE -> if (run != null) {
@@ -173,6 +172,25 @@ import java.time.format.DateTimeFormatter
     )
     if(emergency && (inlineCheck || route == null && run?.terminal == false)) AlertDialog(onDismissRequest={emergency=false},title={Text("Завершить текущий звонок и проверки?")},text={Column {Text("Если вам плохо или задание недоступно, можно остановиться. Введите «ЗАВЕРШИТЬ». Случай сохранится в истории без штрафов.");OutlinedTextField(phrase,{phrase=it},label={Text("Подтверждение")})}},confirmButton={TextButton(onClick={if (route != null) vm.cancelCheck(route.key) else if (run?.state == RunState.WAKE_CHECK_ACTIVE) vm.cancelCheck(run.checkKey) else vm.cancel(id);emergency=false},enabled=phrase.trim()=="ЗАВЕРШИТЬ"){Text("Завершить")}},dismissButton={TextButton(onClick={emergency=false}){Text("Вернуться")}})
 }
+@Composable
+private fun AlarmScreenHeader(time: LocalTime, clock24: Boolean, compact: Boolean) {
+    val clock = time.format(DateTimeFormatter.ofPattern(if (clock24) "HH:mm" else "hh:mm a", java.util.Locale.forLanguageTag("ru")))
+    val brand = @Composable {
+        Text("ПОДЪЁМ", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.testTag("ringing-brand"))
+    }
+    if (compact) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            brand()
+            Text(clock, style = MaterialTheme.typography.titleLarge)
+        }
+    } else {
+        brand()
+        Text(clock, style = MaterialTheme.typography.displayLarge)
+    }
+}
+
 @Composable internal fun MissionPanel(spec: MissionSpec, seed: Int, private: PrivateAlarm?,
     onAnswer: (String) -> Unit, onMovement: (Int) -> Unit, fallback: () -> Unit) {
     var input by rememberSaveable(seed) {mutableStateOf("")}
