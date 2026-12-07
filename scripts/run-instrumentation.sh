@@ -55,5 +55,12 @@ if [[ "$gradle_status" == 0 ]]; then
       test -s "app/build/instrumentation-api$api_level/dawn-visual/$screen-$theme.png"
     done
   done
+  for mode in gestures three-buttons; do
+    for scale in fit fill; do
+      for theme in light dark; do
+        test -s "app/build/instrumentation-api$api_level/dawn-visual/ringing-$mode-$scale-$theme.png"
+      done
+    done
+  done
 fi
 exit "$gradle_status"

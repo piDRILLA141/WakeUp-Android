@@ -9,7 +9,7 @@ API и разрешение INTERNET сейчас исключены. Цель �
 отдельного согласования.
 
 Рабочая ветка `build/downloadable-debug-apk`. В `main` зарегистрирован ручной workflow
-подписи. Hotfix 0.7.2 (`versionCode 9`, `ru.podyom`), Android 9+,
+подписи. Hotfix 0.7.3 (`versionCode 10`, `ru.podyom`), Android 9+,
 compile/target SDK 36, Gradle 8.13, JDK 21. Владелец утвердил дизайн Dawn / Рассвет.
 
 ## Что работает
@@ -70,7 +70,12 @@ compile/target SDK 36, Gradle 8.13, JDK 21. Владелец утвердил д
 [Проверки на устройстве](DEVICE_TESTS.md) · [Подпись](SIGNING.md) · [Артефакты](DOWNLOADS.md) ·
 [Этап A](STABILIZATION_0.4.0.md) · [Этап B](SMART_ALARMS_0.5.0.md) · [Этап C](MISSIONS_0.6.0.md)
 
-## Точка продолжения 0.7.2
+## Точка продолжения 0.7.3
+
+- База — [0.7.2, коммит fb4bd38](https://github.com/piDRILLA141/WakeUp-Android/commit/fb4bd38). [144 теста в CI](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47877964526) · [Постоянная подпись](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47877968860).
+- Карточка звонка и Wake Up Check теперь использует отдельную контрастную поверхность со скруглениями и обрезкой содержимого. Проверять пиксели снаружи и внутри углов поверх полей Fit и видео Fill в обоих системных режимах навигации. [Исправление](FIXES_0.7.3.md) · [Чеклист](VISUAL_CHECKLIST.md).
+
+## 0.7.2
 
 - База — [0.7.1, коммит c35942d](https://github.com/piDRILLA141/WakeUp-Android/commit/c35942d). Прошли 140 автоматических тестов. Владелец установил сборку на iQOO. [CI 0.7.1](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47648131594) · [Подписанный APK 0.7.1](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47648132889).
 - В 0.7.2 пейзаж встроен в главную карточку Dawn, звонок и Wake Up Check используют общую безопасную область для видео и текста. На главной показано время до ближайшего системного срабатывания. [Исправления](FIXES_0.7.2.md).
