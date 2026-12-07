@@ -82,17 +82,21 @@ class DawnScreenVisualTest {
             abs(Color.blue(actual) - Color.blue(expected)) <= tolerance
 
     private fun screenshot(name: String, matches: (Bitmap) -> Boolean) {
+        val destination = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+            ?.let(::File) ?: app.filesDir
+        val folder = File(destination, "dawn-visual").apply { mkdirs() }
         val end = SystemClock.elapsedRealtime() + 10_000L
         do {
             val bitmap = instrumentation.uiAutomation.takeScreenshot()
             if (bitmap != null) {
                 try {
-                    if (matches(bitmap)) {
-                        val destination = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
-                            ?.let(::File) ?: app.filesDir
-                        val folder = File(destination, "dawn-visual").apply { mkdirs() }
-                        File(folder, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                        return
+                    val valid = matches(bitmap)
+                    if (valid || SystemClock.elapsedRealtime() >= end) {
+                        val suffix = if (valid) "" else "-mismatch"
+                        File(folder, "$name$suffix.png").outputStream().use {
+                            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                        }
+                        if (valid) return
                     }
                 } finally { bitmap.recycle() }
             }
@@ -177,6 +181,7 @@ class DawnScreenVisualTest {
                         closeColor(bitmap.getPixel(x, y), background)
                     }
                 }
+                if (check) compose.onNodeWithText("Аварийное завершение").performScrollTo().assertIsDisplayed()
             }
         } finally {
             runBlocking { app.engine.update(run.id) { current, time -> WakeMachine.cancel(current, time) } }
@@ -215,12 +220,15 @@ class DawnScreenVisualTest {
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
             .bufferedReader().use { it.readText().trim() }
 
-    private fun navigationOverlay() = shell("cmd overlay list --user 0 android")
-        .lineSequence().map(String::trim).first { it.startsWith("[x] com.android.internal.systemui.navbar.") }.substringAfter("[x] ")
+    private val navigationPrefix = "com.android.internal.systemui.navbar."
+
+    private fun navigationOverlay(): String? = shell("cmd overlay list --user 0")
+        .lineSequence().map(String::trim).firstOrNull { it.startsWith("[x] $navigationPrefix") }
+        ?.substringAfter("[x] ")
 
     private fun enableNavigation(overlay: String) {
-        shell("cmd overlay enable-exclusive --category --user 0 $overlay")
-        assertEquals(overlay, navigationOverlay())
+        val output = shell("cmd overlay enable-exclusive --category --user 0 $overlay")
+        assertEquals(output, overlay, navigationOverlay())
         instrumentation.uiAutomation.waitForIdle(500, 5_000)
     }
 
@@ -237,54 +245,15 @@ class DawnScreenVisualTest {
     }
 
     @Test fun alarmPanelCornersStayVisibleInFitAndFillWithBothNavigationModes() {
-        val original = navigationOverlay()
+        val original = navigationOverlay() ?: navigationPrefix +
+            if (shell("settings get secure navigation_mode") == "2") "gestural" else "threebutton"
         val clip = landscapeClip()
         try {
             for ((mode, suffix) in listOf("gestures" to "gestural", "three-buttons" to "threebutton")) {
-                enableNavigation("com.android.internal.systemui.navbar.$suffix")
+                enableNavigation(navigationPrefix + suffix)
                 for (light in listOf(false, true)) {
-                    ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-                        val fit = mutableStateOf(true)
-                        val pressed = mutableStateOf(false)
-                        scenario.onActivity { activity ->
-                            activity.enableEdgeToEdge()
-                            activity.setContent {
-                                SetSystemBarAppearance(activity.window, light)
-                                PodyomTheme(light) {
-                                    AlarmPanel(scrollKey = null, video = { modifier ->
-                                        AlarmVideoSurface(clip, fit.value, modifier) { error("Video fixture is unavailable") }
-                                    }) {
-                                        Text("ПОДЪЁМ")
-                                        Text("06:00", style = androidx.compose.material3.MaterialTheme.typography.displayLarge)
-                                        Text("Новое утро")
-                                        Button(onClick = { pressed.value = true }) { Text("Начать задание") }
-                                    }
-                                }
-                            }
-                        }
-                        val button = compose.onNodeWithText("Начать задание")
-                        waitFor(button)
-                        val geom = geometry(scenario, light)
-                        val panel = waitFor(compose.onNodeWithTag("alarm-panel"))
-                        assertPanelInsets(panel, geom)
-                        val theme = if (light) "light" else "dark"
-                        for ((scale, fitVideo) in listOf("fit" to true, "fill" to false)) {
-                            compose.runOnIdle { fit.value = fitVideo }
-                            screenshot("ringing-$mode-$scale-$theme") { bitmap ->
-                                fun red(x: Int, y: Int) = closeColor(bitmap.getPixel(x, y), Color.RED, tolerance = 20)
-                                val side = geom.x(panel.left / 2)
-                                val videoVisible = red(side, (geom.safeTop + geom.safeBottom) / 2)
-                                val top = bitmap.getPixel(side, geom.y(panel.top) + (4 * geom.density).roundToInt())
-                                val correctMode = closeColor(top, if (fitVideo) screenColor(light) else Color.RED, tolerance = 20)
-                                val rounded = roundedCorners(bitmap, panel, geom, light) { x, y ->
-                                    closeColor(bitmap.getPixel(x, y), bitmap.getPixel(side, y))
-                                }
-                                videoVisible && correctMode && rounded
-                            }
-                            assertEquals(panel, waitFor(compose.onNodeWithTag("alarm-panel")))
-                        }
-                        button.performClick()
-                        compose.runOnIdle { assertTrue(pressed.value) }
+                    for ((scale, fitVideo) in listOf("fit" to true, "fill" to false)) {
+                        checkVideoPanel(clip, mode, scale, fitVideo, light)
                     }
                 }
             }
@@ -294,4 +263,44 @@ class DawnScreenVisualTest {
         }
     }
 
+    private fun checkVideoPanel(clip: Uri, mode: String, scale: String, fitVideo: Boolean, light: Boolean) {
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            val pressed = mutableStateOf(false)
+            scenario.onActivity { activity ->
+                activity.enableEdgeToEdge()
+                activity.setContent {
+                    SetSystemBarAppearance(activity.window, light)
+                    PodyomTheme(light) {
+                        AlarmPanel(scrollKey = null, video = { modifier ->
+                            AlarmVideoSurface(clip, fitVideo, modifier) { error("Video fixture is unavailable") }
+                        }) {
+                            Text("ПОДЪЁМ")
+                            Text("06:00", style = androidx.compose.material3.MaterialTheme.typography.displayLarge)
+                            Text("Новое утро")
+                            Button(onClick = { pressed.value = true }) { Text("Начать задание") }
+                        }
+                    }
+                }
+            }
+            val button = compose.onNodeWithText("Начать задание")
+            waitFor(button)
+            val geom = geometry(scenario, light)
+            val panel = waitFor(compose.onNodeWithTag("alarm-panel"))
+            assertPanelInsets(panel, geom)
+            val theme = if (light) "light" else "dark"
+            screenshot("ringing-$mode-$scale-$theme") { bitmap ->
+                fun red(x: Int, y: Int) = closeColor(bitmap.getPixel(x, y), Color.RED, tolerance = 20)
+                val side = geom.x(panel.left / 2)
+                val videoVisible = red(side, (geom.safeTop + geom.safeBottom) / 2)
+                val top = bitmap.getPixel(side, geom.y(panel.top) + (4 * geom.density).roundToInt())
+                val correctMode = closeColor(top, if (fitVideo) screenColor(light) else Color.RED, tolerance = 20)
+                val rounded = roundedCorners(bitmap, panel, geom, light) { x, y ->
+                    closeColor(bitmap.getPixel(x, y), bitmap.getPixel(side, y))
+                }
+                videoVisible && correctMode && rounded
+            }
+            button.performClick()
+            compose.runOnIdle { assertTrue(pressed.value) }
+        }
+    }
 }
