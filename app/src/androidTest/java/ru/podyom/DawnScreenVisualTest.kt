@@ -189,10 +189,10 @@ class DawnScreenVisualTest {
 
     private fun screenColor(light: Boolean) = if (light) Color.rgb(234, 245, 252) else Color.rgb(13, 25, 40)
 
-    private fun assertPanelInsets(panel: Rect, geom: WindowGeometry, balanced: Boolean) {
+    private fun assertPanelInsets(panel: Rect, geom: WindowGeometry, balanced: Boolean, minSpare: Float = 0f) {
         val safeHeight = (geom.safeBottom - geom.safeTop) / geom.density
         val spare = (safeHeight - panel.height / geom.density - 32f).coerceAtLeast(0f)
-        if (balanced) assertTrue("Fixture must leave enough space to check positioning", spare > 40f)
+        assertTrue("Fixture free space was $spare dp, expected at least $minSpare dp", spare >= minSpare)
         val expectedGap = 16f + if (balanced) spare * .375f else 0f
         assertEquals("Visible space between safe top and panel", expectedGap,
             (geom.y(panel.top) - geom.safeTop) / geom.density, 1f)
@@ -289,7 +289,7 @@ class DawnScreenVisualTest {
             waitFor(button)
             val geom = geometry(scenario, light)
             val panel = waitFor(compose.onNodeWithTag("alarm-panel"))
-            assertPanelInsets(panel, geom, balanced = true)
+            assertPanelInsets(panel, geom, balanced = true, minSpare = 40f)
             val theme = if (light) "light" else "dark"
             screenshot("ringing-$mode-$scale-$theme") { bitmap ->
                 fun red(x: Int, y: Int) = closeColor(bitmap.getPixel(x, y), Color.RED, tolerance = 20)
