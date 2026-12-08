@@ -359,7 +359,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
             else -> return@withLock CheckConfirmation.CHANGED
         }
         if (expectedVersion != null && run.version != expectedVersion) return@withLock CheckConfirmation.CHANGED
-        val passed = Missions.math(run.seed + run.checkIndex + run.cycle, 1).answer == answer.toIntOrNull()
+        val passed = Missions.wakeCheckMath(run.seed + run.checkIndex + run.cycle).answer == answer.toIntOrNull()
         val confirmed = WakeMachine.confirm(run, time, passed)
         if (confirmed == run) return@withLock CheckConfirmation.WRONG_ANSWER
         completeTransition(before, run, confirmed, finalWakeCheck = true)

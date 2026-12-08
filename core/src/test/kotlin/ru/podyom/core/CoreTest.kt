@@ -108,7 +108,7 @@ class CoreTest {
             val m = Missions.math(seed, difficulty)
             val n = Regex("\\d+").findAll(m.text).map { it.value.toInt() }.toList()
             val answer = when {
-                "(" in m.text -> (n[0] + n[1]) * n[2]
+                "(" in m.text -> (if ("+" in m.text) n[0] + n[1] else n[0] - n[1]) * n[2]
                 "+" in m.text -> n[0] + n[1]
                 "−" in m.text -> n[0] - n[1]
                 "×" in m.text -> n[0] * n[1]

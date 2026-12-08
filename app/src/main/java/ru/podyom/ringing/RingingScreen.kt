@@ -73,6 +73,7 @@ import java.time.format.DateTimeFormatter
         (inlineCheck || (run?.sounding == true && route == null)) }
     AlarmPanel(
         scrollKey = run?.state,
+        balanceVertically = route == null && (run?.state == RunState.RINGING || run?.state == RunState.RE_RINGING),
         video = { modifier -> activeVideo?.let { AlarmVideo(it, modifier) } },
     ) foreground@{
         AlarmScreenHeader(clockTime, clock24, compact = inlineCheck)

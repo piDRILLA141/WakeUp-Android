@@ -91,15 +91,24 @@ import ru.podyom.missions.CodeScanner
                 if(!p.quick) item { Text("Повторение", style = MaterialTheme.typography.titleLarge); FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEachIndexed { i, d -> FilterChip(p.days.contains(i+1), { change(p.copy(days = if(i+1 in p.days) p.days-(i+1) else p.days+(i+1), oneShotAt=null)) }, label = { Text(d) }) } }; Text(if(p.days.isEmpty()) "Один раз" else "Каждую выбранную неделю", style = MaterialTheme.typography.bodySmall) }
                 item { HorizontalDivider(); Text("Сигнал", style = MaterialTheme.typography.titleLarge) }
                 item {
-                    ToggleRow("Общая мелодия", private.commonSound) { profile(private.copy(commonSound = it)) }
+                    ToggleRow("Общая мелодия", private.commonSound, "Использовать мелодию из общих параметров.") { profile(private.copy(commonSound = it)) }
                     val title = if (private.commonSound) "Общая" else if (private.soundUri.isNotBlank()) "Пользовательская мелодия"
                         else (Melodies.tone(private.melodyId) ?: Melodies.default).name
                     OutlinedButton(onClick = { library = "main" }) { Text("Мелодия · $title") }
                 }
                 item { VideoChoice(private, true, ::profile) }
-                item { Text("Уровень сигнала: ${(p.volume*100).toInt()}% от системной громкости"); Slider(p.volume, { change(p.copy(volume = it)) }, valueRange = .05f..1f); NumberSetting("Плавное усиление, секунд", p.rampSeconds, 0..120) { change(p.copy(rampSeconds=it)) }; ToggleRow("Вибрация", p.vibrate) { change(p.copy(vibrate=it)) }; ToggleRow("Приглушать во время задания", p.duckDuringMission) { change(p.copy(duckDuringMission=it)) } }
                 item {
-                    ToggleRow("Усилить сигнал без ответа", p.escalationSeconds != null) { enabled ->
+                    Text("Уровень сигнала: ${(p.volume * 100).toInt()}% от системной громкости")
+                    Slider(p.volume, { change(p.copy(volume = it)) }, valueRange = .05f..1f)
+                    NumberSetting("Плавное усиление, секунд", p.rampSeconds, 0..120) { change(p.copy(rampSeconds = it)) }
+                    ToggleRow("Вибрация", p.vibrate) { change(p.copy(vibrate = it)) }
+                    ToggleRow("Приглушать во время задания", p.duckDuringMission,
+                        "После начала задания звонок станет тише.") { change(p.copy(duckDuringMission = it)) }
+                }
+                item {
+                    ToggleRow("Усилить сигнал без ответа", p.escalationSeconds != null,
+                        if (p.quick) "Если не выключить звонок, включится запасная мелодия."
+                        else "Если не начать задание, включится запасная мелодия.") { enabled ->
                         change(p.copy(escalationSeconds = if (enabled) 60 else null))
                     }
                     if (p.escalationSeconds != null) {
@@ -114,17 +123,39 @@ import ru.podyom.missions.CodeScanner
                         OutlinedButton(onClick = { library = "backup" }) { Text("Резервная мелодия · $title") }
                     }
                 }
-                if (!p.quick) item {
-                    ToggleRow("Независимый будильник", p.independent) { change(p.copy(independent = it)) }
+                if (!p.quick) {
+                    item {
+                        ToggleRow("Независимый будильник", p.independent,
+                            "Другие будильники не заменят этот звонок и не отменят его как резерв.") {
+                            change(p.copy(independent = it))
+                        }
+                    }
+                    item {
+                        HorizontalDivider()
+                        Text("Задания по порядку", style = MaterialTheme.typography.titleLarge)
+                        Text("Пройди все задания сверху вниз, чтобы выключить звонок. Можно добавить до пяти.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                if(!p.quick) item { HorizontalDivider(); Text("Задания по порядку", style = MaterialTheme.typography.titleLarge); Text("От 1 до 5 заданий. Для недоступной камеры или датчика есть явная замена математикой.", style = MaterialTheme.typography.bodySmall) }
                 p.missions.forEachIndexed { index, m -> item(key="mission-$index") {
                     OutlinedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Задание ${index+1}", style = MaterialTheme.typography.titleMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) { MissionKind.entries.forEach { kind -> FilterChip(m.kind == kind, { val list = p.missions.toMutableList(); list[index] = m.copy(kind=kind, count=when(kind) { MissionKind.QR, MissionKind.PHOTO -> 1; MissionKind.STEPS, MissionKind.SHAKE -> 10; else -> 3 }); change(p.copy(missions=list)) }, label={Text(kind.title)}) } }
                         fun update(spec: MissionSpec) { val list = p.missions.toMutableList(); list[index]=spec; change(p.copy(missions=list)) }
                         if(m.kind !in setOf(MissionKind.QR, MissionKind.PHOTO)) NumberSetting(if(m.kind == MissionKind.MEMORY) "Раундов" else "Количество", m.count, 1..if(m.kind == MissionKind.MATH) 20 else 50) { update(m.copy(count=it)) }
-                        if(m.kind == MissionKind.MATH) FlowRow { listOf("Легко","Средне","Сложно").forEachIndexed { i,s -> FilterChip(m.difficulty==i+1,{update(m.copy(difficulty=i+1))},label={Text(s)},modifier=Modifier.padding(end=4.dp)) } }
+                        if (m.kind == MissionKind.MATH) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("Легко", "Средне", "Сложно").forEachIndexed { index, label ->
+                                    val level = index + 1
+                                    FilterChip(m.difficulty == level, { update(m.copy(difficulty = level)) }, label = { Text(label) })
+                                }
+                            }
+                            Text(when (m.difficulty) {
+                                1 -> "Сложение и вычитание. Например, 7 + 4."
+                                2 -> "Двузначные числа и таблица умножения. Например, 42 ÷ 7."
+                                else -> "Два действия. Например, (18 − 7) × 3."
+                            }, style = MaterialTheme.typography.bodySmall)
+                        }
                         if(m.kind == MissionKind.MEMORY) { NumberSetting("Размер сетки", m.grid, 2..4) { update(m.copy(grid=it)) }; NumberSetting("Длина последовательности", m.length, 2..12) { update(m.copy(length=it)) } }
                         TextButton(onClick = { practiceIndex = index }) { Text("Попробовать задание") }
                         if(p.missions.size>1) TextButton(onClick={change(p.copy(missions=p.missions.filterIndexed { i,_ -> i!=index }))}) { Text("Убрать задание") }
@@ -143,10 +174,10 @@ import ru.podyom.missions.CodeScanner
                         if (photo != null) TextButton(onClick = { photoRemoved = true; photoDraft = null }) { Text("Удалить эталон") }
                     }
                 }
-                if(!p.quick) item { HorizontalDivider(); Text("Повторно не засну", style=MaterialTheme.typography.titleLarge); ToggleRow("Проверить, что я проснулся",p.wakeCheck) {change(p.copy(wakeCheck=it))} }
+                if(!p.quick) item { HorizontalDivider(); Text("Повторно не засну", style=MaterialTheme.typography.titleLarge); ToggleRow("Проверить, что я проснулся", p.wakeCheck, "После задания попрошу подтвердить, что ты уже встал.") {change(p.copy(wakeCheck=it))} }
                 if(p.wakeCheck) {
                     item { Text("Задержка после задания"); FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)) { listOf(1,3,5,10,15,20).forEach { minutes -> FilterChip(p.wakeDelaySeconds==minutes*60,{change(p.copy(wakeDelaySeconds=minutes*60))}, label={Text("$minutes мин")}) } }; NumberSetting("Своя задержка, минут",p.wakeDelaySeconds/60,1..1440) {change(p.copy(wakeDelaySeconds=it*60))} }
-                    item { Text("Время на ответ"); FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)) { listOf(30,60,100,120).forEach { seconds -> FilterChip(p.confirmSeconds==seconds,{change(p.copy(confirmSeconds=seconds))},label={Text("$seconds с")}) } }; ToggleRow("Усиленная проверка · пример",p.strictCheck) {change(p.copy(strictCheck=it))}; NumberSetting("Контрольных проверок",p.checkCount,1..3) {change(p.copy(checkCount=it))}; if(p.checkCount>1) NumberSetting("Между проверками, минут",p.laterCheckSeconds/60,1..1440) {change(p.copy(laterCheckSeconds=it*60))}; Text("Если ответа нет, сигнал зазвонит снова. После задания цикл продолжится.",style=MaterialTheme.typography.bodySmall) }
+                    item { Text("Время на ответ"); FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)) { listOf(30,60,100,120).forEach { seconds -> FilterChip(p.confirmSeconds==seconds,{change(p.copy(confirmSeconds=seconds))},label={Text("$seconds с")}) } }; ToggleRow("Усиленная проверка", p.strictCheck, "Для подтверждения нужно решить пример.") {change(p.copy(strictCheck=it))}; NumberSetting("Контрольных проверок",p.checkCount,1..3) {change(p.copy(checkCount=it))}; if(p.checkCount>1) NumberSetting("Между проверками, минут",p.laterCheckSeconds/60,1..1440) {change(p.copy(laterCheckSeconds=it*60))}; Text("Если ответа нет, сигнал зазвонит снова. После задания цикл продолжится.",style=MaterialTheme.typography.bodySmall) }
                 }
                 if(p.quick) item {
                     Text("Быстрый будильник отключается обычным подтверждением, без заданий и проверки пробуждения.")

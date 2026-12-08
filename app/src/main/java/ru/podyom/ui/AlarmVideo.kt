@@ -47,7 +47,7 @@ internal fun VideoChoice(profile: PrivateAlarm, allowInheritance: Boolean, chang
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Фон будильника", style = MaterialTheme.typography.titleLarge)
-        if (allowInheritance) ToggleRow("Общий фон", profile.commonVideo) { change(profile.copy(commonVideo = it)) }
+        if (allowInheritance) ToggleRow("Общий фон", profile.commonVideo, "Использовать видео из общих параметров.") { change(profile.copy(commonVideo = it)) }
         if (!allowInheritance || !profile.commonVideo) {
             if (profile.videoUri.isNotEmpty()) {
                 val info by produceState<Pair<Long, Bitmap?>?>(null, profile.videoUri) {

@@ -34,7 +34,7 @@ fun remainingText(deadline:Long,now:Long):String {
             Text(remainingText(run.deadline,now), style = MaterialTheme.typography.headlineLarge)
         }
         if(run.plan.strictCheck) {
-            Text(Missions.math(run.seed+run.checkIndex+run.cycle,1).text,style=MaterialTheme.typography.headlineMedium)
+            Text(Missions.wakeCheckMath(run.seed + run.checkIndex + run.cycle).text,style=MaterialTheme.typography.headlineMedium)
             OutlinedTextField(answer,{answer=it},label={Text("Ответ для подтверждения")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
         }
         Button(onClick={onConfirm(answer)},enabled=now<run.deadline && !busy,modifier=Modifier.fillMaxWidth().heightIn(min=60.dp)) {Text(if (busy) "Подтверждение…" else "ДА, Я ПРОСНУЛСЯ")}
@@ -67,7 +67,7 @@ fun ActiveWakeCheckHost(
         Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .92f))
             .verticalScroll(rememberScrollState()).padding(8.dp)) {
         WakeCheckPanel(run,{answer->
-            if(run.plan.strictCheck && answer.toIntOrNull()!=Missions.math(run.seed+run.checkIndex+run.cycle,1).answer) answerError=true
+            if(run.plan.strictCheck && answer.toIntOrNull()!=Missions.wakeCheckMath(run.seed + run.checkIndex + run.cycle).answer) answerError=true
             else {answerError=false;confirm(run.checkKey,answer)}
         },{emergency=true}, busy = confirming == run.checkKey)
         if(answerError) Text("Проверьте ответ",color=MaterialTheme.colorScheme.error)
