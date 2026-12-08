@@ -17,16 +17,51 @@ object Missions {
 
     fun math(seed: Int, difficulty: Int): MathChallenge {
         val random = Random(seed)
-        val bound = when(difficulty) { 1 -> 10; 2 -> 30; else -> 100 }
-        val a = random.nextInt(1, bound + 1); val b = random.nextInt(1, bound + 1)
-        return when(random.nextInt(if (difficulty == 3) 5 else 4)) {
+        return when (difficulty) {
+            1 -> {
+                val a = random.nextInt(2, 10)
+                val b = random.nextInt(2, 10)
+                if (random.nextBoolean()) MathChallenge("$a + $b", a + b)
+                else MathChallenge("${maxOf(a, b)} − ${minOf(a, b)}", kotlin.math.abs(a - b))
+            }
+            2 -> when (val operation = random.nextInt(4)) {
+                2, 3 -> timesTable(random, divide = operation == 3)
+                else -> {
+                    val a = random.nextInt(11, 46)
+                    val b = random.nextInt(11, 46)
+                    if (operation == 0) MathChallenge("$a + $b", a + b)
+                    else MathChallenge("${a + b} − $b", a)
+                }
+            }
+            else -> {
+                val a = random.nextInt(12, 31)
+                val b = random.nextInt(3, 10)
+                val factor = random.nextInt(2, 6)
+                if (random.nextBoolean()) MathChallenge("($a + $b) × $factor", (a + b) * factor)
+                else MathChallenge("($a − $b) × $factor", (a - b) * factor)
+            }
+        }
+    }
+
+    private fun timesTable(random: Random, divide: Boolean): MathChallenge {
+        val a = random.nextInt(2, 10)
+        val b = random.nextInt(2, 10)
+        return if (divide) MathChallenge("${a * b} ÷ $b", a) else MathChallenge("$a × $b", a * b)
+    }
+
+    /** Keep the existing question for an armed or active Wake Up Check across upgrades. */
+    fun wakeCheckMath(seed: Int): MathChallenge {
+        val random = Random(seed)
+        val a = random.nextInt(1, 11)
+        val b = random.nextInt(1, 11)
+        return when (random.nextInt(4)) {
             0 -> MathChallenge("$a + $b", a + b)
             1 -> MathChallenge("${a + b} − $b", a)
             2 -> MathChallenge("$a × $b", a * b)
-            3 -> MathChallenge("${a * b} ÷ $b", a)
-            else -> { val c = random.nextInt(1, 10); MathChallenge("($a + $b) × $c", (a + b) * c) }
+            else -> MathChallenge("${a * b} ÷ $b", a)
         }
     }
+
     fun challengeSeed(r: AlarmRun) = r.seed + r.cycle * 100003 + r.missionIndex * 1009 + r.progress * 31
     fun memory(seed: Int, grid: Int, length: Int) = Random(seed).let { rng -> List(length) { rng.nextInt(grid * grid) } }
     fun textMatches(expected: String, actual: String): Boolean =

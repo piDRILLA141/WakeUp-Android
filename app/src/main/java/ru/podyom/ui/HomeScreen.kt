@@ -281,9 +281,9 @@ import java.util.UUID
                 3 -> {
                     item { Text("Как тебе удобно", style = MaterialTheme.typography.headlineLarge) }
                     item { CommonMediaSettings(vm, alarms.size) }
-                    item { Text("Оформление", style = MaterialTheme.typography.titleMedium); listOf("Системная", "Светлая", "Тёмная").forEachIndexed { index, label -> FilterChip(selected = index == (if (settings.systemTheme) 0 else if (settings.light) 1 else 2), onClick = { if (index == 0) vm.systemTheme() else vm.light(index == 1) }, label = { Text(label) }) }; ToggleRow("24-часовой формат", settings.clock24, vm::clock24) }
+                    item { Text("Оформление", style = MaterialTheme.typography.titleMedium); listOf("Системная", "Светлая", "Тёмная").forEachIndexed { index, label -> FilterChip(selected = index == (if (settings.systemTheme) 0 else if (settings.light) 1 else 2), onClick = { if (index == 0) vm.systemTheme() else vm.light(index == 1) }, label = { Text(label) }) }; ToggleRow("24-часовой формат", settings.clock24, onChange = vm::clock24) }
                     item {
-                        ToggleRow("Не накапливать пропущенные будильники", settings.deduplicate, vm::deduplicate)
+                        ToggleRow("Не накапливать пропущенные будильники", settings.deduplicate, onChange = vm::deduplicate)
                         Text("Следующий обычный будильник заменит прежнее незавершённое задание в пределах 90 минут одного дня.", style = MaterialTheme.typography.bodySmall)
                     }
                     item { ru.podyom.permissions.WakeCheckSettings(settings.enhancedCheck,vm::enhanced) }
@@ -396,11 +396,16 @@ import java.util.UUID
     }
 }
 @Composable
-fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun ToggleRow(title: String, checked: Boolean, description: String? = null, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
         .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
         .padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f))
+        Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title)
+            if (description != null) {
+                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Switch(checked, onCheckedChange = null)
     }
 }

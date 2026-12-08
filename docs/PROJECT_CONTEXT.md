@@ -9,7 +9,7 @@ API и разрешение INTERNET сейчас исключены. Цель �
 отдельного согласования.
 
 Рабочая ветка `build/downloadable-debug-apk`. В `main` зарегистрирован ручной workflow
-подписи. Hotfix 0.7.3 (`versionCode 10`, `ru.podyom`), Android 9+,
+подписи. Hotfix 0.7.4 (`versionCode 11`, `ru.podyom`), Android 9+,
 compile/target SDK 36, Gradle 8.13, JDK 21. Владелец утвердил дизайн Dawn / Рассвет.
 
 ## Что работает
@@ -70,7 +70,13 @@ compile/target SDK 36, Gradle 8.13, JDK 21. Владелец утвердил д
 [Проверки на устройстве](DEVICE_TESTS.md) · [Подпись](SIGNING.md) · [Артефакты](DOWNLOADS.md) ·
 [Этап A](STABILIZATION_0.4.0.md) · [Этап B](SMART_ALARMS_0.5.0.md) · [Этап C](MISSIONS_0.6.0.md)
 
-## Точка продолжения 0.7.3
+## Точка продолжения 0.7.4
+
+- База — [0.7.3, коммит 151e21f](https://github.com/piDRILLA141/WakeUp-Android/commit/151e21f). [CI 0.7.3](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47898251132) · [Постоянная подпись](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47898254866).
+- В 0.7.4 короткая карточка звонка использует часть свободной высоты сверху, задания и проверка сохраняют доступную область для прокрутки. Уровни математики отличаются типом вычислений. В редакторе добавлены короткие пояснения. [Исправления](FIXES_0.7.4.md).
+- Сверь снимки короткого звонка и проверки на двух размерах окна, включая Fit, Fill, жесты и три кнопки. На iQOO повторить проверку с видео владельца и оценить уровни в пробном режиме. Этап E отложен.
+
+## 0.7.3
 
 - База — [0.7.2, коммит fb4bd38](https://github.com/piDRILLA141/WakeUp-Android/commit/fb4bd38). [144 теста в CI](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47877964526) · [Постоянная подпись](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47877968860).
 - Карточка звонка и Wake Up Check теперь использует отдельную контрастную поверхность со скруглениями и обрезкой содержимого. Проверять пиксели снаружи и внутри углов поверх полей Fit и видео Fill в обоих системных режимах навигации. [Исправление](FIXES_0.7.3.md) · [Чеклист](VISUAL_CHECKLIST.md).

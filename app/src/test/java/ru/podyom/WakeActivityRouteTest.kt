@@ -87,7 +87,7 @@ class WakeActivityRouteTest {
             activity.recreate()
             waitForText("Ответ для подтверждения")
             compose.onNodeWithText("Ответ для подтверждения").performTextReplacement(
-                Missions.math(second.seed + second.cycle + second.checkIndex, 1).answer.toString())
+                Missions.wakeCheckMath(second.seed + second.cycle + second.checkIndex).answer.toString())
             compose.onNodeWithText("ДА, Я ПРОСНУЛСЯ").performClick()
             waitForText("Пробуждение подтверждено")
             val persisted = runBlocking { app.engine.snapshot() }

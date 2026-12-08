@@ -165,14 +165,13 @@ class DawnScreenVisualTest {
                 val button = compose.onNodeWithText(if (check) "ДА, Я ПРОСНУЛСЯ" else "Начать задание")
                 val action = waitFor(button)
                 val geom = geometry(scenario, light)
-                val labelTop = geom.y(label.top)
-                val labelOffset = (labelTop - geom.safeTop) / geom.density
-                assertTrue("Unexpected header position: $labelOffset dp", labelOffset in 33f..52f)
+                val panel = waitFor(compose.onNodeWithTag("alarm-panel"))
+                val labelOffset = (label.top - panel.top) / geom.density
+                assertTrue("Unexpected header position: $labelOffset dp", labelOffset in 17f..36f)
                 assertTrue(action.top > label.bottom)
                 assertEquals("Primary action must fit completely on screen", button.fetchSemanticsNode().size.height.toFloat(),
                     action.height, geom.density)
-                val panel = waitFor(compose.onNodeWithTag("alarm-panel"))
-                assertPanelInsets(panel, geom)
+                assertPanelInsets(panel, geom, balanced = !check)
                 val screen = if (check) "wake-check" else "ringing"
                 screenshot("$screen-$theme") { bitmap ->
                     val background = screenColor(light)
@@ -190,8 +189,12 @@ class DawnScreenVisualTest {
 
     private fun screenColor(light: Boolean) = if (light) Color.rgb(234, 245, 252) else Color.rgb(13, 25, 40)
 
-    private fun assertPanelInsets(panel: Rect, geom: WindowGeometry) {
-        assertEquals("Visible space between safe top and panel", 16f,
+    private fun assertPanelInsets(panel: Rect, geom: WindowGeometry, balanced: Boolean, minSpare: Float = 0f) {
+        val safeHeight = (geom.safeBottom - geom.safeTop) / geom.density
+        val spare = (safeHeight - panel.height / geom.density - 32f).coerceAtLeast(0f)
+        assertTrue("Fixture free space was $spare dp, expected at least $minSpare dp", spare >= minSpare)
+        val expectedGap = 16f + if (balanced) spare * .375f else 0f
+        assertEquals("Visible space between safe top and panel", expectedGap,
             (geom.y(panel.top) - geom.safeTop) / geom.density, 1f)
         assertTrue("Panel extends below navigation inset", geom.y(panel.bottom) <= geom.safeBottom)
     }
@@ -271,7 +274,7 @@ class DawnScreenVisualTest {
                 activity.setContent {
                     SetSystemBarAppearance(activity.window, light)
                     PodyomTheme(light) {
-                        AlarmPanel(scrollKey = null, video = { modifier ->
+                        AlarmPanel(scrollKey = null, balanceVertically = true, video = { modifier ->
                             AlarmVideoSurface(clip, fitVideo, modifier) { error("Video fixture is unavailable") }
                         }) {
                             Text("ПОДЪЁМ")
@@ -286,7 +289,7 @@ class DawnScreenVisualTest {
             waitFor(button)
             val geom = geometry(scenario, light)
             val panel = waitFor(compose.onNodeWithTag("alarm-panel"))
-            assertPanelInsets(panel, geom)
+            assertPanelInsets(panel, geom, balanced = true, minSpare = 40f)
             val theme = if (light) "light" else "dark"
             screenshot("ringing-$mode-$scale-$theme") { bitmap ->
                 fun red(x: Int, y: Int) = closeColor(bitmap.getPixel(x, y), Color.RED, tolerance = 20)
