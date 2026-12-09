@@ -24,7 +24,7 @@ class WakePresentationTest {
         app=RuntimeEnvironment.getApplication() as App
         Shadows.shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(true)
         org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
-        engine=AlarmEngine(app,clock={clock})
+        engine=AlarmEngine(app,clock={clock}, elapsed = { clock })
     }
     @After fun close(){app.runtime.close();app.privateDb.close()}
     private suspend fun active():AlarmRun {

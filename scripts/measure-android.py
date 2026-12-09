@@ -141,6 +141,11 @@ def cpu_ticks(process):
     return int(stats[11]) + int(stats[12])
 
 
+def pending_alarm_count(dumpsys_alarm):
+    # AlarmManager lists our exact wakeup broadcasts by their alarm tag.
+    return len(re.findall(r"^\s*tag=\*walarm\*:ru\.podyom\.EVENT\s*$", dumpsys_alarm, re.M))
+
+
 def measure_resources(label, phase, directory):
     process = pid()
     if not process:
@@ -160,10 +165,9 @@ def measure_resources(label, phase, directory):
     pss = re.search(r"(?:TOTAL PSS:|^\s*TOTAL\s+)\s*(\d+)", mem, re.M)
     if not pss:
         raise RuntimeError(f"No PSS reported in {label}-{phase}-meminfo.txt")
-    pending = {match.group() for match in re.finditer(r"podyom://run/[^\s,}\]]+", alarms)}
     return {"pss_kib": int(pss[1]), "cpu_ticks": ticks, "sample_seconds": round(seconds, 3),
             "ringing_service": "RingingService" in services, "wake_locks": power.count("'podyom:"),
-            "pending_event_uris": len(pending)}
+            "pending_alarm_count": pending_alarm_count(alarms)}
 
 
 def benchmark(label, apk, fixture, directory, samples):
@@ -196,11 +200,72 @@ def benchmark(label, apk, fixture, directory, samples):
             "foreground": foreground, "waiting_screen_off": waiting}
 
 
+def wait_for(predicate, description, timeout=60):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(1)
+    raise RuntimeError(f"Timed out: {description}")
+
+
+def verify_recovery(directory):
+    """Use the candidate waiting fixture to check process death and Direct Boot rescheduling."""
+    process = pid()
+    if not process:
+        raise RuntimeError("The candidate process was missing before the recovery check")
+    shell("run-as", PACKAGE, "kill", "-9", process)
+    wait_for(lambda: not pid(), "ordinary process death")
+    alarms = shell("dumpsys", "alarm")
+    (directory / "after-process-death-alarm.txt").write_text(alarms + "\n")
+    after_death = pending_alarm_count(alarms)
+    if after_death != 2:
+        raise RuntimeError(f"Expected two pending alarms after process death, found {after_death}")
+
+    # The disposable emulator has no pre-existing credential. Keep credential-encrypted storage
+    # locked through boot so the Android broadcast must restore from device-protected storage.
+    pin = "5381"
+    boot = shell("settings", "get", "global", "boot_count")
+    if "Pin set" not in shell("locksettings", "set-pin", pin):
+        raise RuntimeError("Could not set the disposable emulator PIN")
+    try:
+        adb("reboot")
+
+        def boot_finished():
+            return (shell("getprop", "sys.boot_completed", check=False) == "1" and
+                    shell("settings", "get", "global", "boot_count", check=False) not in ("", "null", boot))
+
+        wait_for(boot_finished, "reboot to complete", timeout=150)
+        state = shell("am", "get-started-user-state", "0")
+        if state != "RUNNING_LOCKED":
+            raise RuntimeError(f"Expected Android Direct Boot, got {state!r}")
+
+        def restored():
+            alarms = shell("dumpsys", "alarm")
+            (directory / "direct-boot-alarm.txt").write_text(alarms + "\n")
+            return pending_alarm_count(alarms) if pending_alarm_count(alarms) == 2 else 0
+
+        direct_boot = wait_for(restored, "both alarms restored before user unlock")
+        result = {"after_process_death": after_death, "after_reboot_before_unlock": direct_boot, "user_state": state}
+        (directory / "recovery.json").write_text(json.dumps(result, indent=2) + "\n")
+        print(json.dumps(result, indent=2))
+    finally:
+        shell("input", "keyevent", "KEYCODE_WAKEUP", check=False)
+        shell("input", "keyevent", "82", check=False)
+        shell("input", "swipe", "432", "1600", "432", "400", check=False)
+        shell("input", "text", pin, check=False)
+        shell("input", "keyevent", "KEYCODE_ENTER", check=False)
+        wait_for(lambda: shell("am", "get-started-user-state", "0", check=False) == "RUNNING_UNLOCKED", "emulator unlock", timeout=20)
+        shell("locksettings", "clear", "--old", pin)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--verify-recovery", action="store_true", help="Also reboot and verify recovery before unlock")
     args = parser.parse_args()
     if not shell("getprop", "ro.kernel.qemu") == "1":
         raise SystemExit("Use a disposable emulator: this test replaces the installed ru.podyom and its data.")
@@ -218,6 +283,11 @@ def main():
             fixture = prepare_fixture(args.baseline, Path(temp))
             for name, apk in (("baseline", args.baseline), ("candidate", args.candidate)):
                 results[name] = benchmark(name, apk, fixture, args.output, writer)
+        rendered = json.dumps(results, indent=2)
+        (args.output / "summary.json").write_text(rendered + "\n")
+        print(rendered)
+        if args.verify_recovery:
+            verify_recovery(args.output)
     except Exception:
         (args.output / "logcat-on-failure.txt").write_bytes(adb("logcat", "-d", "-t", "500", check=False))
         raise
@@ -225,9 +295,6 @@ def main():
         adb("uninstall", PACKAGE, check=False)
         shell("input", "keyevent", "KEYCODE_WAKEUP")
         shell("wm", "dismiss-keyguard")
-    rendered = json.dumps(results, indent=2)
-    (args.output / "summary.json").write_text(rendered + "\n")
-    print(rendered)
 
 
 if __name__ == "__main__":

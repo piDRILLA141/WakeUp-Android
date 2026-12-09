@@ -19,7 +19,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
-import ru.podyom.app
 import ru.podyom.core.*
 import ru.podyom.missions.*
 import ru.podyom.ui.*
@@ -28,7 +27,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 @Composable fun RingingScreen(
-    id: String, vm: RingingViewModel, loaded: List<AlarmRun>?, onClose: () -> Unit,
+    id: String, vm: RingingViewModel, loaded: List<AlarmRun>?, unlocked: Boolean, onUnlock: () -> Unit, onClose: () -> Unit,
     route: CheckRoute? = null, clock24: Boolean = true, openRing: (String) -> Unit = {},
 ) {
     val runs = loaded.orEmpty()
@@ -41,10 +40,11 @@ import java.time.format.DateTimeFormatter
     var queuedConfirmation by rememberSaveable {mutableStateOf<List<String>>(emptyList())}
     val queue = remember(runs) { RingingPriority.ordered(runs) }
     val context=LocalContext.current
-    var unlockRevision by remember {mutableIntStateOf(0)}
-    var private by remember(id) {mutableStateOf<PrivateAlarm?>(null)}
-    LaunchedEffect(route?.key, run?.plan?.privateKey, unlockRevision) {
-        private = run?.let { vm.profile(it.plan.privateKey) }
+    val profileKey = run?.plan?.privateKey
+    val private by key(profileKey, unlocked) {
+        produceState<PrivateAlarm?>(null) {
+            if (unlocked && profileKey != null) value = vm.profile(profileKey)
+        }
     }
     val routePage = route?.let { checkPage(it.key, loaded, now) }
     val inlineCheck = if (route != null) routePage == CheckPage.ACTIVE
@@ -96,15 +96,15 @@ import java.time.format.DateTimeFormatter
         }
         Text(private?.title?:"Пора встречать утро",style=MaterialTheme.typography.headlineMedium)
         if(run==null) {Text(if (loaded == null) "Загрузка состояния…" else "Событие не найдено"); TextButton(onClick=onClose) {Text("Закрыть экран")};return@foreground}
-        if (private == null && !context.app.unlocked) {
+        if (!unlocked) {
             Text("После перезагрузки разблокируйте телефон для доступа к вашей фразе, коду и мелодии.")
-            Button(onClick={context.getSystemService(KeyguardManager::class.java).requestDismissKeyguard(context as ComponentActivity,object:KeyguardManager.KeyguardDismissCallback(){ override fun onDismissSucceeded(){unlockRevision++} })}) {Text("Разблокировать")}
+            Button(onClick={context.getSystemService(KeyguardManager::class.java).requestDismissKeyguard(context as ComponentActivity,object:KeyguardManager.KeyguardDismissCallback(){ override fun onDismissSucceeded(){onUnlock()} })}) {Text("Разблокировать")}
         }
         when(run.state) {
             RunState.RINGING,RunState.RE_RINGING -> {
                 Text(if(run.plan.quick) "Быстрый будильник · время вышло" else if(run.state==RunState.RE_RINGING) "Проверка осталась без ответа. Давай попробуем ещё раз." else "${run.plan.missions.size} заданий для бодрого старта")
-                if(run.plan.quick) Button(onClick={vm.dismissQuick(id)},modifier=Modifier.fillMaxWidth().heightIn(min=60.dp)) {Text("Выключить будильник")}
-                else Button(onClick={vm.start(id)},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {Text("Начать задание")}
+                if(run.plan.quick) Button(onClick={vm.dismissQuick(run)},modifier=Modifier.fillMaxWidth().heightIn(min=60.dp)) {Text("Выключить будильник")}
+                else Button(onClick={vm.start(run)},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {Text("Начать задание")}
             }
             RunState.MISSION_RUNNING -> {
                 Text("Задание ${run.missionIndex+1} из ${run.plan.missions.size} · ${run.mission.kind.title}",style=MaterialTheme.typography.titleLarge)
@@ -112,15 +112,15 @@ import java.time.format.DateTimeFormatter
                 Text("Выполнено ${run.progress} из ${run.mission.count}")
                 if (run.mission.kind == MissionKind.PHOTO) {
                     val photoId = private?.photoId
-                    val reference by produceState<ru.podyom.data.PhotoReference?>(null, photoId, unlockRevision) {
-                        value = vm.photo(photoId)
+                    val reference by key(photoId) {
+                        produceState<ru.podyom.data.PhotoReference?>(null) { value = vm.photo(photoId) }
                     }
-                    PhotoMission(reference, { vm.photoMatched(id, run.version, photoId) }, { vm.fallback(id) }, { vm.cameraError(id) })
+                    PhotoMission(reference, { vm.photoMatched(id, run.version, photoId) }, { vm.fallback(run) }, { vm.cameraError(id) })
                 } else {
                     MissionPanel(run.mission, Missions.challengeSeed(run), private,
                         onAnswer = { vm.answer(id, run.version, it) },
-                        onMovement = { vm.movement(id, run.missionIndex, run.cycle, run.mission.kind, it) },
-                        fallback = { vm.fallback(id) })
+                        onMovement = { vm.movement(run, it) },
+                        fallback = { vm.fallback(run) })
                 }
             }
             RunState.WAITING_WAKE_CHECK -> {
@@ -146,7 +146,7 @@ import java.time.format.DateTimeFormatter
             }
         }
         if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.error)
-        if(run.sounding && run.snoozes<run.plan.snoozeLimit) OutlinedButton(onClick={vm.snooze(id)},modifier=Modifier.fillMaxWidth()) {Text("Отложить · ${run.plan.snoozeSeconds/60} мин (${run.plan.snoozeLimit-run.snoozes} осталось)")}
+        if(run.sounding && run.snoozes<run.plan.snoozeLimit) OutlinedButton(onClick={vm.snooze(run)},modifier=Modifier.fillMaxWidth()) {Text("Отложить · ${run.plan.snoozeSeconds/60} мин (${run.plan.snoozeLimit-run.snoozes} осталось)")}
         if(!run.terminal) TextButton(onClick={emergency=true}) {Text("Не могу выполнить · аварийное завершение")}
     }
     // A saved check route is historical once its key stops matching. Keep hosting the current check.
@@ -163,7 +163,7 @@ import java.time.format.DateTimeFormatter
         }) { Text("Завершить звонки") } },
         dismissButton = { TextButton(onClick = { queuedConfirmation = emptyList() }) { Text("Отмена") } },
     )
-    if(emergency && (inlineCheck || route == null && run?.terminal == false)) AlertDialog(onDismissRequest={emergency=false},title={Text("Завершить текущий звонок и проверки?")},text={Column {Text("Если вам плохо или задание недоступно, можно остановиться. Введите «ЗАВЕРШИТЬ». Случай сохранится в истории без штрафов.");OutlinedTextField(phrase,{phrase=it},label={Text("Подтверждение")})}},confirmButton={TextButton(onClick={if (route != null) vm.cancelCheck(route.key) else if (run?.state == RunState.WAKE_CHECK_ACTIVE) vm.cancelCheck(run.checkKey) else vm.cancel(id);emergency=false},enabled=phrase.trim()=="ЗАВЕРШИТЬ"){Text("Завершить")}},dismissButton={TextButton(onClick={emergency=false}){Text("Вернуться")}})
+    if(emergency && (inlineCheck || route == null && run?.terminal == false)) AlertDialog(onDismissRequest={emergency=false},title={Text("Завершить текущий звонок и проверки?")},text={Column {Text("Если вам плохо или задание недоступно, можно остановиться. Введите «ЗАВЕРШИТЬ». Случай сохранится в истории без штрафов.");OutlinedTextField(phrase,{phrase=it},label={Text("Подтверждение")})}},confirmButton={TextButton(onClick={if (route != null) vm.cancelCheck(route.key) else if (run?.state == RunState.WAKE_CHECK_ACTIVE) vm.cancelCheck(run.checkKey) else run?.let(vm::cancel);emergency=false},enabled=phrase.trim()=="ЗАВЕРШИТЬ"){Text("Завершить")}},dismissButton={TextButton(onClick={emergency=false}){Text("Вернуться")}})
 }
 @Composable
 private fun EventCountdown(eventAt: Long, label: (String) -> String) {

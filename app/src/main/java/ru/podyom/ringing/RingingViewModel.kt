@@ -22,15 +22,22 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
     suspend fun profile(key:String)=app.engine.profile(key)
     fun endCurrentRings(ids: Set<String>) = action { app.engine.endCurrentRings(ids) }
 
-    fun dismissQuick(id:String)=action {app.engine.update(id,WakeMachine::dismissQuick)}
-    fun start(id:String)=action {app.engine.update(id,WakeMachine::startMission)}
-    fun fallback(id: String) = action {
+    private fun transition(snapshot: AlarmRun, operation: (AlarmRun, Long) -> AlarmRun) = action {
+        app.engine.update(snapshot.id) { run, now ->
+            if (run.version == snapshot.version) operation(run, now) else run
+        }
+    }
+
+    fun dismissQuick(run: AlarmRun) = transition(run, WakeMachine::dismissQuick)
+    fun start(run: AlarmRun) = transition(run, WakeMachine::startMission)
+    fun fallback(snapshot: AlarmRun) = action {
         var photo = false
-        app.engine.update(id) { run, now ->
+        app.engine.update(snapshot.id) { run, now ->
+            if (run.version != snapshot.version) return@update run
             photo = run.state == RunState.MISSION_RUNNING && run.mission.kind == MissionKind.PHOTO
             WakeMachine.fallback(run, now)
         }
-        if (photo) app.journal.report(ru.podyom.data.TechnicalEvent.PHOTO_FALLBACK, id)
+        if (photo) app.journal.report(ru.podyom.data.TechnicalEvent.PHOTO_FALLBACK, snapshot.id)
     }
     suspend fun photo(id: String?) = app.photoReferences.get(id)
     fun cameraError(id: String) { app.journal.report(ru.podyom.data.TechnicalEvent.PHOTO_CAMERA_ERROR, id) }
@@ -48,8 +55,8 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
         }
         if (accepted) { message.value = ""; app.journal.report(ru.podyom.data.TechnicalEvent.PHOTO_MATCHED, id, version) }
     }
-    fun snooze(id:String)=action {app.engine.update(id,WakeMachine::snooze)}
-    fun cancel(id:String)=action {app.engine.update(id) {r,t->WakeMachine.cancel(r,t,true)}}
+    fun snooze(run: AlarmRun) = transition(run, WakeMachine::snooze)
+    fun cancel(run: AlarmRun) = transition(run) { current, time -> WakeMachine.cancel(current, time, emergency = true) }
     fun cancelCheck(key: CheckKey) = action { app.engine.cancelCheck(key) }
     fun confirm(key: CheckKey, answer: String) {
         if (!confirming.compareAndSet(null, key)) return
@@ -75,10 +82,17 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
             }
         }
     }
-    fun movement(id:String,index:Int,cycle:Int,kind:MissionKind,count:Int)=action {
-        app.engine.update(id) {r,t->
-            if(r.state!=RunState.MISSION_RUNNING || r.missionIndex!=index || r.cycle!=cycle || r.mission.kind!=kind) r
-            else { var next=r; repeat(count.coerceIn(1,20)) {if(next.missionIndex==index && next.state==RunState.MISSION_RUNNING) next=WakeMachine.progress(next,next.version,t)}; next }
+    fun movement(origin: AlarmRun, count: Int) = action {
+        app.engine.update(origin.id) { run, time ->
+            if (run.state != RunState.MISSION_RUNNING || run.missionIndex != origin.missionIndex ||
+                run.cycle != origin.cycle || run.ringingSince != origin.ringingSince || run.mission.kind != origin.mission.kind) return@update run
+            var next = run
+            repeat(count.coerceIn(1, 20)) {
+                if (next.missionIndex == origin.missionIndex && next.state == RunState.MISSION_RUNNING) {
+                    next = WakeMachine.progress(next, next.version, time)
+                }
+            }
+            next
         }
     }
 }

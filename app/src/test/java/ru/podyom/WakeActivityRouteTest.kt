@@ -158,7 +158,8 @@ class WakeActivityRouteTest {
         val now = System.currentTimeMillis()
         org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
         var clock = now
-        val engine = ru.podyom.alarm.AlarmEngine(app, clock = { clock })
+        var monotonic = android.os.SystemClock.elapsedRealtime()
+        val engine = ru.podyom.alarm.AlarmEngine(app, clock = { clock }, elapsed = { monotonic })
         val plan = AlarmPlan("recents-alarm", missions = listOf(MissionSpec(MissionKind.MATH, 1)))
         val ring = AlarmRun("recents-run", plan, now, state = RunState.RINGING, firedAt = now)
         runBlocking { app.runtime.dao().putRun(ring.row()) }
@@ -181,6 +182,7 @@ class WakeActivityRouteTest {
             assertEquals(waiting, current())
             activity.pause().stop()
             clock = waiting.eventAt
+            monotonic = waiting.eventElapsed
             runBlocking { engine.event(ring.id, waiting.version) }
             val active = current()
             activity.restart().resume().visible()
@@ -190,6 +192,7 @@ class WakeActivityRouteTest {
             assertEquals(active, current())
             activity.pause().stop()
             clock = active.deadline
+            monotonic = active.eventElapsed
             runBlocking {
                 engine.event(ring.id, active.version)
                 engine.event(ring.id, active.version)

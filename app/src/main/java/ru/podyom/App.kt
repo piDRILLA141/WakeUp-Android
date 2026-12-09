@@ -15,10 +15,16 @@ class App : Application() {
     val runtime by lazy { RuntimeDatabase.open(this) }
     val privateDb by lazy { check(unlocked); PrivateDatabase.open(this) }
     val settings by lazy { SettingsStore(this) }
-    val melodyPreview by lazy {
+    private var alarmAudioActive = false
+    private val preview = lazy {
         ru.podyom.ringing.MelodyPreview(this) { played ->
             journal.report(if (played) TechnicalEvent.AUDIO_PREVIEW_STARTED else TechnicalEvent.AUDIO_PREVIEW_ERROR)
-        }
+        }.apply { setAlarmActive(alarmAudioActive) }
+    }
+    val melodyPreview by preview
+    fun setAlarmAudioActive(active: Boolean) {
+        alarmAudioActive = active
+        if (preview.isInitialized()) preview.value.setAlarmActive(active)
     }
     val photoReferences by lazy { PhotoReferences(this) }
     val sleepReminders by lazy { SleepReminders(this) }
