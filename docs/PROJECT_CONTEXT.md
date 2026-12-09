@@ -54,10 +54,12 @@ compile/target SDK 36, Gradle 8.13, JDK 21. Владелец утвердил д
 ## Подтверждённые проверки и оставшаяся работа
 
 - Этап E описан в [отчёте 0.8.0](OPTIMIZATION_0.8.0.md). База — [0.7.4](https://github.com/piDRILLA141/WakeUp-Android/commit/07f5aace536a70d224090b2bb46315bd49a1d3ad), 147 успешных проверок, APK 71 000 176 байт и Lint с 0 ошибками и 29 предупреждениями. [CI 0.7.4](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/48126142879).
-- В сравнении 0.8.0 APK занял 36 971 459 байт. На эмуляторе Android 16 холодный
-  и тёплый запуск ускорились, а в режиме ожидания по-прежнему отсутствовали служба
-  звонка и WakeLock `podyom:`. Два точных события восстановились после реальной
-  перезагрузки до разблокировки. [PR этапа E](https://github.com/piDRILLA141/WakeUp-Android/pull/9) · [Исходные замеры](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/48376865063/artifacts/16321963025).
+- Debug APK 0.8.0 занял 36 971 459 байт. В обоих прогонах Android 16 уменьшилась
+  медиана тёплого запуска. Результаты холодного запуска и PSS различались.
+  В ожидании зафиксировано по два точных события без службы звонка и WakeLock
+  `podyom:`. После реальной перезагрузки оба события восстановились до разблокировки.
+  Полный CI прошёл 157 тестов, Lint показал 0 ошибок и 29 предупреждений.
+  [PR этапа E](https://github.com/piDRILLA141/WakeUp-Android/pull/9) · [Отчёт CI](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/48380143342/artifacts/16325660511).
 - Интеграционный прогон 0.7.0 прошёл 138 проверок — 60 Kotlin/JUnit, 58 Robolectric/Compose, по 10 инструментальных на эмуляторах Android 16 и 11. Lint сообщил 0 ошибок и 29 предупреждений. Архив содержит 39 снимков. Debug APK — 70 967 408 байт против 70 745 648 у 0.6.0. [CI этапа D](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47536221311).
 - База 0.6.0 прошла 129 автоматических проверок. [CI этапа C](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/47135288128).
 - Владелец подтвердил открытие Wake Up Check из уведомления на iQOO на этапе A.
