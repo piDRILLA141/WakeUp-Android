@@ -127,12 +127,14 @@ def measure_start(label, phase, repetition, directory):
     before = pid()
     timing = start()
     after = pid()
-    (directory / f"{label}-{phase}-{repetition}.txt").write_text(timing + "\n")
+    (directory / f"{label}-{phase}-{repetition}.txt").write_text(f"PIDs: {before!r} -> {after!r}\n{timing}\n")
     total = re.search(r"^TotalTime: (\d+)$", timing, re.M)
     state = re.search(r"^LaunchState: (\w+)$", timing, re.M)
-    if not total or (state and state[1] != phase.upper()) or not after or (phase == "warm" and before != after):
-        raise RuntimeError(f"Unexpected {phase} start with PIDs {before!r} -> {after!r}:\n{timing}")
-    return (label, phase, repetition, int(total[1]), state[1] if state else "", after)
+    expected_pid = (not before and bool(after)) if phase == "cold" else (bool(after) and before == after)
+    if not total or not state or state[1] != phase.upper() or not expected_pid:
+        print(f"Discarded {label} {phase} attempt {repetition}: {before!r} -> {after!r}\n{timing}", flush=True)
+        return None
+    return (label, phase, repetition, int(total[1]), state[1], after)
 
 
 def cpu_ticks(process):
@@ -143,7 +145,8 @@ def cpu_ticks(process):
 
 def pending_alarm_count(dumpsys_alarm):
     # AlarmManager lists our exact wakeup broadcasts by their alarm tag.
-    return len(re.findall(r"^\s*tag=\*walarm\*:ru\.podyom\.EVENT\s*$", dumpsys_alarm, re.M))
+    return len(re.findall(r"^[ \t]*RTC_WAKEUP #\d+: Alarm\{[^\n]* ru\.podyom\}\n"
+                          r"[ \t]*tag=\*walarm\*:ru\.podyom\.EVENT[ \t]*$", dumpsys_alarm, re.M))
 
 
 def measure_resources(label, phase, directory):
@@ -177,17 +180,28 @@ def benchmark(label, apk, fixture, directory, samples):
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
     starts = {"cold": [], "warm": []}
-    for repetition in range(REPETITIONS + 1):
+    accepted = 0
+    for repetition in range(REPETITIONS + 1 + 8):
         stop()
+        time.sleep(.5)  # Let ActivityManager process the old process obituary and clear its task.
         row = measure_start(label, "cold", repetition, directory)
+        if row is None:
+            continue
         time.sleep(1)
         shell("input", "keyevent", "KEYCODE_HOME")
         time.sleep(.5)
         warm_row = measure_start(label, "warm", repetition, directory)
-        if repetition:
+        if warm_row is None:
+            continue
+        if accepted:
             for sample in (row, warm_row):
                 samples.writerow(sample)
                 starts[sample[1]].append(sample[3])
+        accepted += 1
+        if accepted == REPETITIONS + 1:
+            break
+    else:
+        raise RuntimeError(f"Only {accepted} valid cold/warm pairs for {label}")
     time.sleep(5)
     foreground = measure_resources(label, "foreground", directory)
     shell("input", "keyevent", "KEYCODE_HOME")
@@ -195,6 +209,7 @@ def benchmark(label, apk, fixture, directory, samples):
     time.sleep(10)  # Lifecycle subscribers and their stop timeout have elapsed.
     waiting = measure_resources(label, "waiting", directory)
     return {"apk_bytes": apk.stat().st_size, "apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
+            "rejected_pairs": repetition + 1 - accepted,
             "launch_ms": {phase: {"median": statistics.median(values), "min": min(values), "max": max(values)}
                           for phase, values in starts.items()},
             "foreground": foreground, "waiting_screen_off": waiting}
