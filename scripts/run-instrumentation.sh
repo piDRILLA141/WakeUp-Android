@@ -34,9 +34,10 @@ elif [[ "$api_level" == 36 ]]; then
   adb shell wm size 864x1920
   adb shell wm density 320
 fi
+benchmark_status=0
 if [[ -n "${PODYOM_COMPARE_BASELINE:-}" ]]; then
   python3 scripts/measure-android.py "$PODYOM_COMPARE_BASELINE" dist/podyom-debug.apk \
-    "app/build/instrumentation-api$api_level/performance"
+    "app/build/instrumentation-api$api_level/performance" || benchmark_status=$?
 fi
 output="app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected"
 gradle_status=0
@@ -67,4 +68,4 @@ if [[ "$gradle_status" == 0 ]]; then
     done
   done
 fi
-exit "$gradle_status"
+exit "$((gradle_status != 0 ? gradle_status : benchmark_status))"

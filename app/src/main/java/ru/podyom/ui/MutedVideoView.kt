@@ -15,7 +15,7 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
     private val unavailable: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
     private val cancellation = android.os.CancellationSignal()
     private val worker = lazy { HandlerThread("alarm-video").apply { start() } }
-    private val handler by lazy { Handler(worker.value.looper) }
+    private val decoderHandler by lazy { Handler(worker.value.looper) }
     private var player: MediaPlayer? = null // worker thread only
     private var videoWidth = 0
     private var videoHeight = 0
@@ -24,7 +24,7 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
         if (closed) return
-        handler.post {
+        decoderHandler.post {
             if (closed) return@post
             var surface: Surface? = null
             try {
@@ -88,7 +88,7 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         if (closed) return true
-        handler.post { try { releaseDecoder() } finally { texture.release() } }
+        decoderHandler.post { try { releaseDecoder() } finally { texture.release() } }
         return false
     }
     override fun onDetachedFromWindow() {
@@ -101,7 +101,7 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
         closed = true
         cancellation.cancel()
         if (worker.isInitialized()) {
-            handler.post { try { releaseDecoder() } finally { worker.value.quitSafely() } }
+            decoderHandler.post { try { releaseDecoder() } finally { worker.value.quitSafely() } }
         }
     }
 }
