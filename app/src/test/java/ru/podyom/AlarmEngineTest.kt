@@ -414,7 +414,7 @@ class AlarmEngineTest {
     @Test fun editAndTimeZoneChangeKeepLocalSkipWithoutDuplicateOfTodaysRun() = runBlocking {
         val day = monday(5)
         var zone = testZone
-        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { zone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { 10_000L }, zoneId = { zone })
         coordinator.save(daily("a"), PrivateAlarm())
         coordinator.skipTomorrow(setOf("a"), false)
         val current = runs().single()
