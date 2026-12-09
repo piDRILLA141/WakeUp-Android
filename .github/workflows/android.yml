@@ -55,12 +55,13 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/build/downloadable-debug-apk' }}
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Download 0.7.3 CI APK for certificate comparison
+      - name: Download 0.7.4 CI APK for comparison
+        id: baseline
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: podyom-debug-apk
-          run-id: 47898251132
+          run-id: 48126142879
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/podyom/previous
       - name: Cache Robolectric Android 16 runtime
@@ -136,7 +137,9 @@ jobs:
       - name: Run Android 16 instrumentation
         if: ${{ !cancelled() && steps.emulator.outputs.available == 'true' }}
         id: instrumentation
-        timeout-minutes: 12
+        timeout-minutes: 16
+        env:
+          PODYOM_COMPARE_BASELINE: ${{ steps.baseline.outcome == 'success' && github.event.pull_request.base.sha == '07f5aace536a70d224090b2bb46315bd49a1d3ad' && format('{0}/podyom/previous/podyom-debug.apk', runner.temp) || '' }}
         run: |
           bash scripts/run-instrumentation.sh 36
       - name: Run Android 11 instrumentation
