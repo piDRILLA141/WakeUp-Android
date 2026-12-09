@@ -33,7 +33,8 @@ import java.time.format.DateTimeFormatter
     val runs = loaded.orEmpty()
     val run = runs.firstOrNull { it.id == id }
     val confirming by vm.confirming.collectAsStateWithLifecycle()
-    val message by vm.message.collectAsStateWithLifecycle()
+    val feedback by vm.message.collectAsStateWithLifecycle()
+    val message = feedback?.takeIf { run != null && it.belongsTo(run) }?.text.orEmpty()
     var now by remember {mutableLongStateOf(System.currentTimeMillis())}
     var emergency by rememberSaveable(run?.state, run?.checkIndex, run?.cycle) {mutableStateOf(false)}
     var phrase by rememberSaveable {mutableStateOf("")}

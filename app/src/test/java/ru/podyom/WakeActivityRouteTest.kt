@@ -113,6 +113,7 @@ class WakeActivityRouteTest {
             waitForText("Открыть повторный звонок")
             compose.onNodeWithText("Открыть повторный звонок").performClick()
             waitForText("Начать задание")
+            compose.onNodeWithText("Пробуждение подтверждено").assertDoesNotExist()
             captureThemes(activity.get().window.decorView, "ringing")
             compose.onNodeWithText("Начать задание").performClick()
             waitForText("Заменить математикой")

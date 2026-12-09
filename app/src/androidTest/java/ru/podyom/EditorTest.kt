@@ -36,7 +36,9 @@ class EditorTest {
             }
         }
         compose.onNodeWithText("Название").performTextReplacement("Мой черновик")
-        compose.onNodeWithText("Время · ЧЧ:ММ").performTextReplacement("06:25").performImeAction()
+        val time = compose.onNodeWithText("Время · ЧЧ:ММ")
+        time.performTextReplacement("06:25")
+        time.performImeAction()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Мой черновик").assertExists()
         compose.onNodeWithText("Время · ЧЧ:ММ").assertTextContains("06:25")

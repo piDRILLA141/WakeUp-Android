@@ -10,6 +10,12 @@ import ru.podyom.core.*
 import ru.podyom.data.model
 
 class RingingViewModel(application: Application):AndroidViewModel(application) {
+    data class Feedback(val runId: String, val text: String, val check: CheckKey? = null, val version: Int? = null) {
+        fun belongsTo(run: AlarmRun): Boolean = runId == run.id && (version == null || version == run.version) &&
+            (check == null || check == run.checkKey || (run.state == RunState.WAITING_WAKE_CHECK &&
+                check == run.checkKey.copy(index = run.checkIndex - 1)))
+    }
+
     private val app=application as App
     fun observeRuns(requestedId: String): Flow<List<AlarmRun>> = app.runtime.dao().observeRingingRuns(requestedId)
         .distinctUntilChanged().map { rows -> rows.map { it.model() } }.flowOn(Dispatchers.Default)
@@ -17,12 +23,21 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
     fun recordRoute(route: ru.podyom.wakecheck.CheckRoute, event: ru.podyom.data.TechnicalEvent) {
         app.journal.report(event, route.key.runId, route.version, route.source)
     }
-    val message=MutableStateFlow("")
-    private fun action(block:suspend()->Unit) {viewModelScope.launch {try {block()} catch(e:Exception) {if(e is CancellationException) throw e;message.value=e.message?:"Ошибка действия"}}}
+    val message = MutableStateFlow<Feedback?>(null)
+    private fun action(id: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try { block() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message.value = Feedback(id, e.message ?: "Ошибка действия") }
+        }
+    }
     suspend fun profile(key:String)=app.engine.profile(key)
-    fun endCurrentRings(ids: Set<String>) = action { app.engine.endCurrentRings(ids) }
+    fun endCurrentRings(ids: Set<String>) {
+        val id = ids.firstOrNull() ?: return
+        action(id) { app.engine.endCurrentRings(ids) }
+    }
 
-    private fun transition(snapshot: AlarmRun, operation: (AlarmRun, Long) -> AlarmRun) = action {
+    private fun transition(snapshot: AlarmRun, operation: (AlarmRun, Long) -> AlarmRun) = action(snapshot.id) {
         app.engine.update(snapshot.id) { run, now ->
             if (run.version == snapshot.version) operation(run, now) else run
         }
@@ -30,7 +45,7 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
 
     fun dismissQuick(run: AlarmRun) = transition(run, WakeMachine::dismissQuick)
     fun start(run: AlarmRun) = transition(run, WakeMachine::startMission)
-    fun fallback(snapshot: AlarmRun) = action {
+    fun fallback(snapshot: AlarmRun) = action(snapshot.id) {
         var photo = false
         app.engine.update(snapshot.id) { run, now ->
             if (run.version != snapshot.version) return@update run
@@ -41,7 +56,7 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
     }
     suspend fun photo(id: String?) = app.photoReferences.get(id)
     fun cameraError(id: String) { app.journal.report(ru.podyom.data.TechnicalEvent.PHOTO_CAMERA_ERROR, id) }
-    fun photoMatched(id: String, version: Int, photoId: String?) = action {
+    fun photoMatched(id: String, version: Int, photoId: String?) = action(id) {
         if (photoId == null) return@action
         val before = app.runtime.dao().run(id)?.model() ?: return@action
         if (app.engine.profile(before.plan.privateKey)?.photoId != photoId) return@action
@@ -53,36 +68,40 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
                 WakeMachine.progress(run, version, now)
             }
         }
-        if (accepted) { message.value = ""; app.journal.report(ru.podyom.data.TechnicalEvent.PHOTO_MATCHED, id, version) }
+        if (accepted) { message.value = null; app.journal.report(ru.podyom.data.TechnicalEvent.PHOTO_MATCHED, id, version) }
     }
     fun snooze(run: AlarmRun) = transition(run, WakeMachine::snooze)
     fun cancel(run: AlarmRun) = transition(run) { current, time -> WakeMachine.cancel(current, time, emergency = true) }
-    fun cancelCheck(key: CheckKey) = action { app.engine.cancelCheck(key) }
+    fun cancelCheck(key: CheckKey) = action(key.runId) { app.engine.cancelCheck(key) }
     fun confirm(key: CheckKey, answer: String) {
         if (!confirming.compareAndSet(null, key)) return
-        action {
+        action(key.runId) {
             try {
-                message.value = when (app.engine.confirmWake(key, answer)) {
+                val text = when (app.engine.confirmWake(key, answer)) {
                     CheckConfirmation.ACCEPTED, CheckConfirmation.ALREADY_CONFIRMED ->
                         ru.podyom.wakecheck.wakeConfirmedText(app.engine.cancelledBackups(key.runId))
                     CheckConfirmation.WRONG_ANSWER -> "Проверьте ответ"
                     CheckConfirmation.EXPIRED -> "Время подтверждения истекло"
                     else -> "Эта проверка уже изменилась"
                 }
+                message.value = Feedback(key.runId, text, check = key)
             } finally { confirming.value = null }
         }
     }
-    fun answer(id:String,token:Int,value:String)=action {
+    fun answer(id:String,token:Int,value:String)=action(id) {
         val snapshot=app.runtime.dao().run(id)?.model()?:return@action
         val private=app.engine.profile(snapshot.plan.privateKey)
         app.engine.update(id) {r,t->
             if(r.version!=token || r.state!=RunState.MISSION_RUNNING) r else {
                 val valid = Missions.answerMatches(r.mission, Missions.challengeSeed(r), private, value)
-                if(valid) {message.value="";WakeMachine.progress(r,token,t)} else {message.value="Не совпало. Попробуйте ещё раз";r}
+                if(valid) {message.value=null;WakeMachine.progress(r,token,t)} else {
+                    message.value = Feedback(id, "Не совпало. Попробуйте ещё раз", version = token)
+                    r
+                }
             }
         }
     }
-    fun movement(origin: AlarmRun, count: Int) = action {
+    fun movement(origin: AlarmRun, count: Int) = action(origin.id) {
         app.engine.update(origin.id) { run, time ->
             if (run.state != RunState.MISSION_RUNNING || run.missionIndex != origin.missionIndex ||
                 run.cycle != origin.cycle || run.ringingSince != origin.ringingSince || run.mission.kind != origin.mission.kind) return@update run
