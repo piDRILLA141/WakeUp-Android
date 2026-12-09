@@ -244,7 +244,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         require(profile.title.length <= 100 && profile.phrase.length in 1..500 && profile.qr.length <= 4096)
         require(plan.missions.none { it.kind == MissionKind.QR } || profile.qr.isNotEmpty()) { "Сначала зарегистрируйте QR-код" }
         // Immutable private version: editing tomorrow's alarm cannot alter today's active mission.
-        val oldPlan = dao.alarms().firstOrNull { it.id == plan.id }?.model()
+        val oldPlan = dao.alarm(plan.id)?.model()
         val zone = zoneId()
         val skippedOneShotAt = oldPlan?.takeIf {
             plan.days.isEmpty() && it.days.isEmpty() && it.skipEpochDays.isNotEmpty()
@@ -317,11 +317,11 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
     }
 
     suspend fun duplicateLater(id: String, minutes: Int = 10): AlarmPlan = mutex.withLock {
-        val original = dao.alarms().first { it.id == id }.model()
+        val original = requireNotNull(dao.alarm(id)).model()
         val at = runs().firstOrNull { it.plan.id == id && it.state == RunState.SCHEDULED }?.scheduledAt
         val copy = AlarmShortcuts.copyForNext(original, UUID.randomUUID().toString(), Instant.ofEpochMilli(now()), zoneId(), at, minutes)
         saveLocked(copy, requireNotNull(profile(original.privateKey)))
-        dao.alarms().first { it.id == copy.id }.model()
+        requireNotNull(dao.alarm(copy.id)).model()
     }
     suspend fun quick(): AlarmPlan? {
         val instant = mutex.withLock {
@@ -380,7 +380,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
             return
         }
         mutex.withLock {
-            val plan = dao.alarms().firstOrNull { it.id == id }?.model() ?: return@withLock
+            val plan = dao.alarm(id)?.model() ?: return@withLock
             if (plan.enabled) return@withLock
             val updated = plan.copy(enabled = true, skipEpochDays = emptySet(), groupSkipDays = emptyMap(),
                 oneShotAt = plan.oneShotAt?.takeIf { it > now() })
@@ -425,7 +425,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
     }
 
     suspend fun undoSkip(id: String, epochDay: Long? = null) = mutex.withLock {
-        val plan = dao.alarms().firstOrNull { it.id == id }?.model() ?: return@withLock
+        val plan = dao.alarm(id)?.model() ?: return@withLock
         val day = epochDay ?: plan.skipEpochDays.maxOrNull() ?: return@withLock
         val pending = runs().firstOrNull { it.plan.id == id && it.state == RunState.SCHEDULED }
         undoSkipChange(plan, pending, day, now(), zoneId())?.let { applyScheduleChanges(listOf(it)) }
@@ -524,7 +524,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         changes.mapNotNull { it.previous }.forEach { app.scheduler.cancel(it) }
     }
     suspend fun delete(id: String) = mutex.withLock {
-        val hadPhoto = dao.alarms().firstOrNull { it.id == id }?.model()
+        val hadPhoto = dao.alarm(id)?.model()
             ?.missions?.any { it.kind == MissionKind.PHOTO } == true
         val before = runs()
         db.withTransaction {
@@ -556,7 +556,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
             if (run.state != RunState.SCHEDULED) {
                 put(run, next)
             } else {
-                val plan = dao.alarms().firstOrNull { it.id == run.plan.id }?.model()
+                val plan = dao.alarm(run.plan.id)?.model()
                 val day = run.scheduledAt.asLocalDate(zoneId()).toEpochDay()
                 if (plan?.enabled == true && groupAllows(plan) && day !in plan.skipEpochDays && day != plan.automaticSkipDay &&
                     (plan.days.isEmpty() || plan.lastFiredEpochDay != day)) {
@@ -651,7 +651,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
     }
 
     suspend fun restoreBackup(id: String) = mutex.withLock {
-        val plan = dao.alarms().firstOrNull { it.id == id }?.model() ?: error("Будильник не найден")
+        val plan = dao.alarm(id)?.model() ?: error("Будильник не найден")
         val day = plan.automaticSkipDay ?: error("Отменённого резервного сигнала нет")
         require(plan.enabled && groupAllows(plan)) { "Сначала включите будильник и его группу" }
         require(day !in plan.skipEpochDays) { "На эту дату установлен ручной пропуск" }

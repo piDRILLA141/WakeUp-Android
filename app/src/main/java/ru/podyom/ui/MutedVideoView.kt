@@ -14,8 +14,8 @@ import android.view.TextureView
 internal class MutedVideoView(context: Context, private val uri: Uri, private var fit: Boolean,
     private val unavailable: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
     private val cancellation = android.os.CancellationSignal()
-    private val worker = HandlerThread("alarm-video").apply { start() }
-    private val handler = Handler(worker.looper)
+    private val worker = lazy { HandlerThread("alarm-video").apply { start() } }
+    private val handler by lazy { Handler(worker.value.looper) }
     private var player: MediaPlayer? = null // worker thread only
     private var videoWidth = 0
     private var videoHeight = 0
@@ -23,16 +23,21 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
     init { surfaceTextureListener = this; isOpaque = false }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+        if (closed) return
         handler.post {
             if (closed) return@post
-            val surface = Surface(texture)
+            var surface: Surface? = null
             try {
+                surface = Surface(texture)
                 val decoder = MediaPlayer()
                 player = decoder
                 decoder.setSurface(surface)
                 decoder.setVolume(0f, 0f)
                 decoder.isLooping = true
-                decoder.setOnErrorListener { _, _, _ -> reportFailure(); true }
+                decoder.setOnErrorListener { failed, _, _ ->
+                    if (player === failed) reportFailure()
+                    true
+                }
                 decoder.setOnPreparedListener { prepared ->
                     if (closed || player !== prepared) return@setOnPreparedListener
                     try {
@@ -50,18 +55,19 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
                 }
                 if (!closed) decoder.prepareAsync()
             } catch (_: Exception) { reportFailure() }
-            finally { surface.release() }
+            finally { surface?.release() }
         }
     }
 
     private fun reportFailure() {
+        releaseDecoder()
         post { if (!closed) unavailable() }
     }
 
     private fun releaseDecoder() {
         val decoder = player
         player = null
-        decoder?.release()
+        decoder?.let { runCatching { it.release() } }
     }
 
     fun setFit(value: Boolean) {
@@ -94,6 +100,8 @@ internal class MutedVideoView(context: Context, private val uri: Uri, private va
         if (closed) return
         closed = true
         cancellation.cancel()
-        handler.post { try { releaseDecoder() } finally { worker.quitSafely() } }
+        if (worker.isInitialized()) {
+            handler.post { try { releaseDecoder() } finally { worker.value.quitSafely() } }
+        }
     }
 }

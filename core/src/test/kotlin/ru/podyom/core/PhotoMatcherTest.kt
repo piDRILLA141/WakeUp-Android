@@ -100,6 +100,19 @@ class PhotoMatcherTest {
         }
         val coffee = image("coffee.png")
         val template = requireNotNull(PhotoMatcher.extract(coffee).template)
+        // Keep version 1 descriptors compatible with saved photo references from 0.7.4.
+        val bytes = java.io.ByteArrayOutputStream().also { buffer ->
+            java.io.DataOutputStream(buffer).use { output ->
+                template.points.forEach { point ->
+                    output.writeFloat(point.x)
+                    output.writeFloat(point.y)
+                    point.words.forEach(output::writeLong)
+                }
+            }
+        }.toByteArray()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        assertEquals("1700689bef60506f382a32b77afeac86f73b443513d7c69dd4fc3ff119015fc4",
+            java.util.HexFormat.of().formatHex(digest))
         val sample = transform(coffee, .089, 1.09, .025, .89)
         val genuine = PhotoMatcher.compare(template, requireNotNull(PhotoMatcher.extract(sample).template))
         val foreign = PhotoMatcher.compare(template, requireNotNull(PhotoMatcher.extract(image("brick.png")).template))

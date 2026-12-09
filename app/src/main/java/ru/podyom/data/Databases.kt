@@ -9,8 +9,9 @@ import kotlinx.serialization.json.Json
 import ru.podyom.core.*
 
 val codec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+private const val LIVE_STATES = "('SCHEDULED', 'RINGING', 'MISSION_RUNNING', 'WAITING_WAKE_CHECK', 'WAKE_CHECK_ACTIVE', 'RE_RINGING', 'SNOOZED')"
 @Entity(tableName = "alarms") data class AlarmRow(@PrimaryKey val id: String, val json: String)
-@Entity(tableName = "runs", indices = [Index("alarmId")])
+@Entity(tableName = "runs", indices = [Index("alarmId"), Index("state", "eventAt")])
 data class RunRow(@PrimaryKey val id: String, val alarmId: String, val state: String, val eventAt: Long, val json: String,
     @ColumnInfo(defaultValue = "''") val diagnostic: String = "")
 @Entity(tableName = "events") data class EventRow(@PrimaryKey(autoGenerate = true) val id: Long = 0, val runId: String, val at: Long, val type: String)
@@ -38,14 +39,21 @@ data class MediaDefaultsRow(@PrimaryKey val id: Int = 1, val privateKey: String)
     @Query("DELETE FROM alarm_groups WHERE id = :id") suspend fun deleteGroup(id: String)
     @Query("SELECT * FROM alarms") fun observeAlarms(): Flow<List<AlarmRow>>
     @Query("SELECT * FROM runs ORDER BY eventAt ASC") fun observeRuns(): Flow<List<RunRow>>
-    @Query("SELECT * FROM events ORDER BY at DESC LIMIT 1000") fun observeEvents(): Flow<List<EventRow>>
+    @Query("SELECT * FROM events WHERE type GLOB 'TECH|AUDIO_*' ORDER BY at DESC, id DESC LIMIT 12")
+    fun observeAudioEvents(): Flow<List<EventRow>>
     @Query("SELECT * FROM events WHERE type LIKE 'TECH|%' ORDER BY id DESC LIMIT 400") suspend fun technicalEvents(): List<EventRow>
     @Query("DELETE FROM events WHERE (type LIKE 'TECH|%' OR substr(type, 1, 6) = 'AUDIO_') AND id NOT IN (SELECT id FROM events WHERE type LIKE 'TECH|%' OR substr(type, 1, 6) = 'AUDIO_' ORDER BY id DESC LIMIT 400)")
     suspend fun trimTechnicalEvents()
-    @Query("SELECT * FROM runs WHERE state NOT IN ('COMPLETED', 'CANCELLED', 'MISSED')") fun observeLiveRuns(): Flow<List<RunRow>>
-    @Query("SELECT * FROM runs WHERE state NOT IN ('COMPLETED', 'CANCELLED', 'MISSED')") suspend fun liveRuns(): List<RunRow>
+    @Query("SELECT * FROM runs WHERE state IN $LIVE_STATES ORDER BY eventAt ASC")
+    fun observeLiveRuns(): Flow<List<RunRow>>
+    @Query("SELECT * FROM runs WHERE id = :requestedId OR state IN ('RINGING', 'MISSION_RUNNING', 'RE_RINGING', 'WAKE_CHECK_ACTIVE') ORDER BY eventAt ASC")
+    fun observeRingingRuns(requestedId: String): Flow<List<RunRow>>
+    @Query("SELECT * FROM runs WHERE state IN $LIVE_STATES ORDER BY rowid") suspend fun liveRuns(): List<RunRow>
     @Query("SELECT * FROM alarms") suspend fun alarms(): List<AlarmRow>
+    @Query("SELECT * FROM alarms WHERE id = :id") suspend fun alarm(id: String): AlarmRow?
     @Query("SELECT * FROM runs") suspend fun runs(): List<RunRow>
+    @Query("SELECT eventAt FROM runs WHERE alarmId = :alarmId AND state = 'SCHEDULED' LIMIT 1")
+    suspend fun scheduledAt(alarmId: String): Long?
     @Query("SELECT * FROM runs WHERE state = 'COMPLETED' AND eventAt BETWEEN :from AND :through")
     suspend fun completedNear(from: Long, through: Long): List<RunRow>
     @Query("SELECT * FROM runs WHERE id = :id") suspend fun run(id: String): RunRow?
@@ -57,9 +65,10 @@ data class MediaDefaultsRow(@PrimaryKey val id: Int = 1, val privateKey: String)
     @Query("DELETE FROM alarms WHERE id = :id") suspend fun deleteAlarm(id: String)
     @Query("DELETE FROM runs WHERE state IN ('COMPLETED', 'CANCELLED', 'MISSED')") suspend fun clearHistory()
     @Query("DELETE FROM events") suspend fun clearEvents()
-    @Query("UPDATE runs SET diagnostic = :message WHERE id = :id") suspend fun diagnostic(id: String, message: String)
+    @Query("UPDATE runs SET diagnostic = :message WHERE id = :id AND diagnostic != :message")
+    suspend fun diagnostic(id: String, message: String)
 }
-@Database(entities = [AlarmRow::class, RunRow::class, EventRow::class, GroupRow::class, MediaDefaultsRow::class], version = 4, exportSchema = true)
+@Database(entities = [AlarmRow::class, RunRow::class, EventRow::class, GroupRow::class, MediaDefaultsRow::class], version = 5, exportSchema = true)
 abstract class RuntimeDatabase : RoomDatabase() {
     abstract fun dao(): RuntimeDao
     companion object {
@@ -76,13 +85,18 @@ abstract class RuntimeDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS media_defaults (id INTEGER NOT NULL, privateKey TEXT NOT NULL, PRIMARY KEY(id))")
             }
         }
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_runs_state_eventAt ON runs(state, eventAt)")
+            }
+        }
         fun open(context: Context) = Room.databaseBuilder(context.createDeviceProtectedStorageContext(), RuntimeDatabase::class.java, "runtime.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
     }
 }
 @Dao interface PrivateDao {
     @Query("SELECT * FROM profiles WHERE id = :id") suspend fun profile(id: String): ProfileRow?
-    @Query("SELECT * FROM profiles WHERE id NOT LIKE 'photo:%'") fun profiles(): Flow<List<ProfileRow>>
+    @Query("SELECT * FROM profiles WHERE id IN (:ids)") fun profiles(ids: List<String>): Flow<List<ProfileRow>>
     @Query("SELECT id FROM profiles WHERE id LIKE 'photo:%'") suspend fun photoKeys(): List<String>
     @Query("DELETE FROM profiles WHERE id = :key AND id LIKE 'photo:%'") suspend fun deletePhoto(key: String)
     @Upsert suspend fun putProfile(row: ProfileRow)

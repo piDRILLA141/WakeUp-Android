@@ -11,8 +11,8 @@ import ru.podyom.data.model
 
 class RingingViewModel(application: Application):AndroidViewModel(application) {
     private val app=application as App
-    val runs = app.runtime.dao().observeRuns().map { rows -> rows.map { it.model() } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    fun observeRuns(requestedId: String): Flow<List<AlarmRun>> = app.runtime.dao().observeRingingRuns(requestedId)
+        .distinctUntilChanged().map { rows -> rows.map { it.model() } }.flowOn(Dispatchers.Default)
     val confirming = MutableStateFlow<CheckKey?>(null)
     fun recordRoute(route: ru.podyom.wakecheck.CheckRoute, event: ru.podyom.data.TechnicalEvent) {
         app.journal.report(event, route.key.runId, route.version, route.source)

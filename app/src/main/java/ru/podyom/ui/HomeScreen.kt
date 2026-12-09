@@ -50,17 +50,19 @@ import java.util.UUID
     var expandedGroups by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     val alarms by vm.alarms.collectAsStateWithLifecycle(); val runs by vm.runs.collectAsStateWithLifecycle()
     val rows by vm.rows.collectAsStateWithLifecycle(); val profiles by vm.profiles.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle(); val nights by vm.sleep.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val openSleep by vm.sleepOpen.collectAsStateWithLifecycle()
     var handledSleep by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(openSleep) { if (openSleep != handledSleep && openSleep > 0) { handledSleep = openSleep; tab = 1 } }
-    val sleepReminder by vm.sleepReminder.collectAsStateWithLifecycle()
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var readiness by rememberSaveable { mutableStateOf(false) }
     val busy by vm.scheduleBusy.collectAsStateWithLifecycle()
-    val audioEvents by vm.audioEvents.collectAsStateWithLifecycle()
+    val nights = if (tab == 1 && !readiness) vm.sleep.collectAsStateWithLifecycle().value else emptyList()
+    val sleepReminder = if (tab == 1 && !readiness) vm.sleepReminder.collectAsStateWithLifecycle().value else SleepSettings()
+    val history = if (tab == 2 && !readiness) vm.history.collectAsStateWithLifecycle(emptyList()).value else emptyList()
+    val audioEvents = if (tab == 3 && !readiness) vm.audioEvents.collectAsStateWithLifecycle().value else emptyList()
     var selectedIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var scheduleIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var scheduleOption by rememberSaveable { mutableStateOf("") }
@@ -76,7 +78,7 @@ import java.util.UUID
         }
     }
     val selecting = selectedIds.isNotEmpty()
-    val ringing = RingingPriority.ordered(runs)
+    val ringing = remember(runs) { RingingPriority.ordered(runs) }
     fun select(id: String) {
         if (!busy) selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
     }
@@ -90,16 +92,19 @@ import java.util.UUID
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val calendarNow = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val calendarDay by remember { derivedStateOf {
+        Instant.ofEpochMilli(calendarNow.longValue).atZone(ZoneId.systemDefault()).toLocalDate()
+    } }
     val failedRuns = remember(rows) { rows.filter { it.diagnostic.isNotBlank() }.map { it.id }.toSet() }
-    val nearest = nextAlarmForSummary(runs, failedRuns, calendarNow.longValue)?.takeIf { context.app.scheduler.allowed() }
-    val nextRingAt = nearest?.eventAt
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(lifecycle, nextRingAt) {
+    LaunchedEffect(lifecycle, readiness, tab, runs, failedRuns) {
+        if (readiness || tab == 3) return@LaunchedEffect
         lifecycle.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
                 val now = System.currentTimeMillis()
                 calendarNow.longValue = now
-                delay(nextSummaryTick(now, nextRingAt))
+                val next = if (tab == 0) nextAlarmForSummary(runs, failedRuns, now)?.eventAt else null
+                delay(nextSummaryTick(now, next))
             }
         }
     }
@@ -141,23 +146,7 @@ import java.util.UUID
             } else when(tab) {
                 0 -> {
                     item {
-                        val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
-                        Card(colors = colors) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                                Text("Подъём", style = MaterialTheme.typography.headlineLarge)
-                                if (nextRingAt != null) {
-                                    val local = Instant.ofEpochMilli(nextRingAt).atZone(ZoneId.systemDefault())
-                                    val locale = java.util.Locale.forLanguageTag("ru")
-                                    Text("Ближайший звонок · " + local.format(DateTimeFormatter.ofPattern("EEE, d MMM", locale)),
-                                        style = MaterialTheme.typography.bodyMedium)
-                                    Text(local.format(DateTimeFormatter.ofPattern(if (settings.clock24) "HH:mm" else "hh:mm a", locale)),
-                                        style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
-                                    Text(timeUntilAlarm(nextRingAt - calendarNow.longValue), style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.testTag("next-alarm-countdown"))
-                                } else Text("Нет предстоящих звонков")
-                            }
-                            DawnLandscape(Modifier.testTag("home-landscape"), sky = colors.containerColor)
-                        }
+                        HomeAlarmSummary(runs, failedRuns, calendarNow.longValue, settings.clock24)
                     }
                     if (selecting) item {
                         if (alarms.any { it.id in selectedIds && !it.quick }) {
@@ -218,8 +207,7 @@ import java.util.UUID
                         items(plans, key = { it.id }) { alarm ->
                             val profile = profiles[alarm.privateKey] ?: PrivateAlarm()
                             val next = scheduled[alarm.id]
-                            val today = Instant.ofEpochMilli(calendarNow.longValue).atZone(ZoneId.systemDefault()).toLocalDate()
-                            AlarmCard(alarm, profile, settings.clock24, next, today, selecting, alarm.id in selectedIds,
+                            AlarmCard(alarm, profile, settings.clock24, next, calendarDay, selecting, alarm.id in selectedIds,
                                 edit = { if (selecting) select(alarm.id) else editor = alarm.id },
                                 longPress = { select(alarm.id) }, toggle = { enabled ->
                                     if (enabled) vm.enabled(alarm.id, true) else openSchedule(listOf(alarm.id), "choose")
@@ -273,10 +261,10 @@ import java.util.UUID
                 2 -> {
                     item { Text("Твои пробуждения", style = MaterialTheme.typography.headlineLarge) }
                     item { OutlinedButton(onClick = { tab = 1 }) { Text("Сон") } }
-                    item { var days by rememberSaveable { mutableIntStateOf(7) }; Row { listOf(7,30).forEach { n -> FilterChip(selected = days == n, onClick = { days=n }, label = { Text("$n дней") }, modifier = Modifier.padding(end=8.dp)) } }; val recent = runs.filter { it.firedAt >= calendarNow.longValue - days*86400000L && it.firedAt > 0 }; StatsCard(recent); MiniBars((days-1 downTo 0).map { back -> val d = LocalDate.now().minusDays(back.toLong()); recent.count { Instant.ofEpochMilli(it.firedAt).atZone(ZoneId.systemDefault()).toLocalDate() == d }.toFloat() }) }
-                    item { ru.podyom.statistics.WakeCalendar(runs) }
-                    item { Text("История пробуждений", style = MaterialTheme.typography.titleLarge); if (runs.none { it.firedAt > 0 || it.terminal }) Text("Здесь появятся завершённые звонки") }
-                    items(runs.filter { it.firedAt > 0 || it.state in setOf(RunState.CANCELLED, RunState.MISSED) }.sortedByDescending { it.updatedAt }.take(50), key={it.id}) { r -> Card { Column(Modifier.fillMaxWidth().padding(16.dp)) { Text(date(r.updatedAt)); Text(when (r.disposition) { "superseded" -> "Пропущен — заменён следующим будильником"; "backup" -> "Пропущен автоматически — пробуждение уже подтверждено"; else -> stateLabel(r.state) }); Text("Повторы: ${r.cycle} · Отложено: ${r.snoozes} · Без ответа: ${r.missedChecks}", style = MaterialTheme.typography.bodySmall); if(r.emergency) Text("Аварийное завершение", color = MaterialTheme.colorScheme.tertiary) } } }
+                    item { var days by rememberSaveable { mutableIntStateOf(7) }; Row { listOf(7,30).forEach { n -> FilterChip(selected = days == n, onClick = { days=n }, label = { Text("$n дней") }, modifier = Modifier.padding(end=8.dp)) } }; val recent = history.filter { it.firedAt >= calendarNow.longValue - days*86400000L && it.firedAt > 0 }; StatsCard(recent); MiniBars((days-1 downTo 0).map { back -> val d = LocalDate.now().minusDays(back.toLong()); recent.count { Instant.ofEpochMilli(it.firedAt).atZone(ZoneId.systemDefault()).toLocalDate() == d }.toFloat() }) }
+                    item { ru.podyom.statistics.WakeCalendar(history) }
+                    item { Text("История пробуждений", style = MaterialTheme.typography.titleLarge); if (history.none { it.firedAt > 0 || it.terminal }) Text("Здесь появятся завершённые звонки") }
+                    items(history.filter { it.firedAt > 0 || it.state in setOf(RunState.CANCELLED, RunState.MISSED) }.sortedByDescending { it.updatedAt }.take(50), key={it.id}) { r -> Card { Column(Modifier.fillMaxWidth().padding(16.dp)) { Text(date(r.updatedAt)); Text(when (r.disposition) { "superseded" -> "Пропущен — заменён следующим будильником"; "backup" -> "Пропущен автоматически — пробуждение уже подтверждено"; else -> stateLabel(r.state) }); Text("Повторы: ${r.cycle} · Отложено: ${r.snoozes} · Без ответа: ${r.missedChecks}", style = MaterialTheme.typography.bodySmall); if(r.emergency) Text("Аварийное завершение", color = MaterialTheme.colorScheme.tertiary) } } }
                 }
                 3 -> {
                     item { Text("Как тебе удобно", style = MaterialTheme.typography.headlineLarge) }
@@ -377,7 +365,7 @@ import java.util.UUID
     }
     editor?.let { key ->
         val original = alarms.find { it.id == key }
-        // Stable draft identity: the one-second countdown must never reset a new editor.
+        // A schedule or clock update must never reset an open draft.
         if (!key.startsWith("new") && (original == null || profiles[original.privateKey] == null)) return@let
         val initialPlan = remember(key) {
             original ?: AlarmPlan(UUID.randomUUID().toString(), groupId = key.substringAfter("new:", "").ifBlank { null })
@@ -393,6 +381,29 @@ import java.util.UUID
     val confirming by vm.confirmingCheck.collectAsStateWithLifecycle()
     if (!ringingForeground) {
         ru.podyom.wakecheck.ActiveWakeCheckHost(runs, vm::confirmCheck, vm::cancelCheck, confirming = confirming)
+    }
+}
+
+@Composable
+private fun HomeAlarmSummary(runs: List<AlarmRun>, failed: Set<String>, now: Long, clock24: Boolean) {
+    val context = LocalContext.current
+    val next = nextAlarmForSummary(runs, failed, now)?.takeIf { context.app.scheduler.allowed() }
+    val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
+    Card(colors = colors) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text("Подъём", style = MaterialTheme.typography.headlineLarge)
+            if (next != null) {
+                val local = Instant.ofEpochMilli(next.eventAt).atZone(ZoneId.systemDefault())
+                val locale = java.util.Locale.forLanguageTag("ru")
+                Text("Ближайший звонок · " + local.format(DateTimeFormatter.ofPattern("EEE, d MMM", locale)),
+                    style = MaterialTheme.typography.bodyMedium)
+                Text(local.format(DateTimeFormatter.ofPattern(if (clock24) "HH:mm" else "hh:mm a", locale)),
+                    style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+                Text(timeUntilAlarm(next.eventAt - now), style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("next-alarm-countdown"))
+            } else Text("Нет предстоящих звонков")
+        }
+        DawnLandscape(Modifier.testTag("home-landscape"), sky = colors.containerColor)
     }
 }
 @Composable

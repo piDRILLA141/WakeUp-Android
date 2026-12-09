@@ -11,10 +11,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Remove
 import kotlin.math.roundToInt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,15 +34,20 @@ import ru.podyom.ringing.Melodies
 import ru.podyom.data.codec
 import ru.podyom.missions.CodeScanner
 
+private val alarmDraftSaver = Saver<AlarmPlan, String>(
+    save = { codec.encodeToString(it) }, restore = { codec.decodeFromString<AlarmPlan>(it) },
+)
+private val profileDraftSaver = Saver<PrivateAlarm, String>(
+    save = { codec.encodeToString(it) }, restore = { codec.decodeFromString<PrivateAlarm>(it) },
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun AlarmEditor(initial: AlarmPlan, privateInitial: PrivateAlarm, onClose: () -> Unit,
     onSave: (AlarmPlan, PrivateAlarm) -> Unit, onSavePhoto: ((AlarmPlan, PrivateAlarm, PhotoReference?) -> Unit)? = null) {
-    var planJson by rememberSaveable(initial.id) { mutableStateOf(codec.encodeToString(initial)) }
-    val p = remember(planJson) { codec.decodeFromString<AlarmPlan>(planJson) }
-    fun change(value: AlarmPlan) { planJson = codec.encodeToString(value) }
-    var privateJson by rememberSaveable(initial.id) { mutableStateOf(codec.encodeToString(privateInitial)) }
-    val private = remember(privateJson) { codec.decodeFromString<PrivateAlarm>(privateJson) }
-    fun profile(value: PrivateAlarm) { privateJson = codec.encodeToString(value) }
+    var p by rememberSaveable(initial.id, stateSaver = alarmDraftSaver) { mutableStateOf(initial) }
+    fun change(value: AlarmPlan) { p = value }
+    var private by rememberSaveable(initial.id, stateSaver = profileDraftSaver) { mutableStateOf(privateInitial) }
+    fun profile(value: PrivateAlarm) { private = value }
     var time by rememberSaveable { mutableStateOf("%02d:%02d".format(p.hour, p.minute)) }
     var attemptedSave by remember {mutableStateOf(false)}
     var scan by rememberSaveable { mutableStateOf(false) }
@@ -53,7 +58,7 @@ import ru.podyom.missions.CodeScanner
     var takePhoto by remember { mutableStateOf(false) }
     var photoRemoved by rememberSaveable(initial.id) { mutableStateOf(false) }
     val storedPhoto by produceState<PhotoReference?>(null, private.photoId) {
-        if (private.photoId != null) value = context.app.photoReferences.get(private.photoId)
+        value = context.app.photoReferences.get(private.photoId)
     }
     val photo = photoDraft ?: storedPhoto.takeUnless { photoRemoved }
     var library by rememberSaveable(initial.id) { mutableStateOf<String?>(null) }

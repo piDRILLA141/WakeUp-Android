@@ -30,9 +30,12 @@ class RingingActivity : ComponentActivity() {
         receive(restored ?: intent, opened = savedInstanceState == null)
         wakeRoute?.let { vm.recordRoute(it, TechnicalEvent.WAKE_ACTIVITY_CREATED) }
         setContent {
-            val loaded by vm.runs.collectAsStateWithLifecycle()
             val route = CheckRoute.from(request)
             val id = request.getStringExtra("runId").orEmpty()
+            val loaded = key(id) {
+                val runs = remember(id) { vm.observeRuns(id) }
+                runs.collectAsStateWithLifecycle(initialValue = null).value
+            }
             val active = if (request.getBooleanExtra("followRinging", false))
                 RingingPriority.next(loaded.orEmpty())?.id ?: id else id
             val settings = if (app.unlocked) app.settings.flow.collectAsStateWithLifecycle(initialValue = null).value else null
@@ -40,7 +43,7 @@ class RingingActivity : ComponentActivity() {
             SetSystemBarAppearance(window, light)
             PodyomTheme(light) {
                 key(route?.key, active) {
-                    RingingScreen(active, vm, onClose = { finish() }, route = route, clock24 = settings?.clock24 ?: true,
+                    RingingScreen(active, vm, loaded, onClose = { finish() }, route = route, clock24 = settings?.clock24 ?: true,
                         openRing = { nextId -> receive(Intent().putExtra("runId", nextId), opened = false) })
                 }
             }

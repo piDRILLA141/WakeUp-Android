@@ -92,7 +92,7 @@ class WakeCheckOverlay(private val context:Context,private val scope:CoroutineSc
             timer=scope.launch {while(isActive) {
                 val now=System.currentTimeMillis()
                 if(now>=run.deadline || !Settings.canDrawOverlays(context) || context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {close();break}
-                countdown.text=remainingText(run.deadline,now);delay(250)
+                countdown.text=remainingText(run.deadline,now);delay(nextSecondTick(run.deadline, now))
             }}
         } catch(e:RuntimeException) {
             context.app.journal.report(TechnicalEvent.LAUNCH_ERROR, run.id, run.version, "overlay_window")
