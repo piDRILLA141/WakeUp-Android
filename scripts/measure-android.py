@@ -63,6 +63,8 @@ def read_database(name, local):
         content = adb("exec-out", "run-as", PACKAGE, "cat", name + suffix, check=not suffix)
         if not suffix or content[:4] in (b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83"):
             Path(str(local) + suffix).write_bytes(content)
+    if not local.read_bytes().startswith(b"SQLite format 3\x00"):
+        raise RuntimeError(f"Expected a SQLite database at {name}")
 
 
 def copy_fixture(name, source):
@@ -82,8 +84,9 @@ def prepare_fixture(baseline, directory):
     read_database(RUNTIME, runtime)
     read_database(PRIVATE, private)
     # DataStore Preferences protobuf map: first-launch and wake-session onboarding already read.
-    preferences.write_bytes(b"\x0a\x0d\x0a\x09readySeen\x12\x02\x08\x01"
-                            b"\x0a\x16\x0a\x10wakeSessionsSeen\x12\x02\x08\x01")
+    entries = [bytes((10, len(key))) + key + b"\x12\x02\x08\x01"
+               for key in (b"readySeen", b"wakeSessionsSeen")]
+    preferences.write_bytes(b"".join(bytes((10, len(entry))) + entry for entry in entries))
     now = int(shell("date", "+%s")) * 1000
     key = str(uuid.UUID(int=PROFILE_ROWS))
     plan = {"id": "benchmark-alarm", "privateKey": key, "oneShotAt": now + 3_600_000}
@@ -215,6 +218,9 @@ def main():
             fixture = prepare_fixture(args.baseline, Path(temp))
             for name, apk in (("baseline", args.baseline), ("candidate", args.candidate)):
                 results[name] = benchmark(name, apk, fixture, args.output, writer)
+    except Exception:
+        (args.output / "logcat-on-failure.txt").write_bytes(adb("logcat", "-d", "-t", "500", check=False))
+        raise
     finally:
         adb("uninstall", PACKAGE, check=False)
         shell("input", "keyevent", "KEYCODE_WAKEUP")
