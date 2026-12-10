@@ -55,12 +55,13 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/build/downloadable-debug-apk' }}
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Download 0.7.3 CI APK for certificate comparison
+      - name: Download 0.7.4 CI APK for comparison
+        id: baseline
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: podyom-debug-apk
-          run-id: 47898251132
+          run-id: 48126142879
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/podyom/previous
       - name: Cache Robolectric Android 16 runtime
@@ -94,9 +95,13 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/podyom-debug.apk
           ./scripts/signing-report.sh dist/podyom-debug.apk "$RUNNER_TEMP/podyom/signing" "$RUNNER_TEMP/podyom/previous/podyom-debug.apk"
-          cp docs/DAWN_0.7.0.md docs/FIXES_0.7.4.md "$RUNNER_TEMP/podyom/signing/"
+          if grep -Fq android.permission.INTERNET "$RUNNER_TEMP/podyom/signing/apk-metadata.txt"; then
+            echo '::error::The merged APK requests INTERNET.'
+            exit 1
+          fi
+          cp docs/DAWN_0.7.0.md docs/OPTIMIZATION_0.8.0.md "$RUNNER_TEMP/podyom/signing/"
           cp "$RUNNER_TEMP/podyom/signing/SIGNING.md" dist/
-          cp docs/DAWN_0.7.0.md docs/FIXES_0.7.4.md dist/
+          cp docs/DAWN_0.7.0.md docs/OPTIMIZATION_0.8.0.md dist/
           cd dist
           sha256sum podyom-debug.apk > SHA256SUMS
       - name: Upload installable debug APK
@@ -136,7 +141,9 @@ jobs:
       - name: Run Android 16 instrumentation
         if: ${{ !cancelled() && steps.emulator.outputs.available == 'true' }}
         id: instrumentation
-        timeout-minutes: 12
+        timeout-minutes: 16
+        env:
+          PODYOM_COMPARE_BASELINE: ${{ steps.baseline.outcome == 'success' && github.event.pull_request.base.sha == '07f5aace536a70d224090b2bb46315bd49a1d3ad' && format('{0}/podyom/previous/podyom-debug.apk', runner.temp) || '' }}
         run: |
           bash scripts/run-instrumentation.sh 36
       - name: Run Android 11 instrumentation
@@ -196,9 +203,9 @@ jobs:
               print(f"Lint {severity} {rule}: {count}")
           PY
           fi
-          if [ -f app/schemas/ru.podyom.data.RuntimeDatabase/4.json ]; then
+          if [ -f app/schemas/ru.podyom.data.RuntimeDatabase/5.json ]; then
             cp -r app/schemas "$RUNNER_TEMP/podyom/results/"
-            python3 -c 'import json; print("Room 4 identity: " + json.load(open("app/schemas/ru.podyom.data.RuntimeDatabase/4.json"))["database"]["identityHash"])'
+            python3 -c 'import json; print("Room 5 identity: " + json.load(open("app/schemas/ru.podyom.data.RuntimeDatabase/5.json"))["database"]["identityHash"])'
           fi
           for emulator_log in "$RUNNER_TEMP"/podyom-emulator-*.log; do
             if [ -f "$emulator_log" ]; then cp "$emulator_log" "$RUNNER_TEMP/podyom/results/"; fi

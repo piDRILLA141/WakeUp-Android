@@ -63,4 +63,15 @@ if [[ "$gradle_status" == 0 ]]; then
     done
   done
 fi
-exit "$gradle_status"
+if [[ "$gradle_status" != 0 ]]; then
+  exit "$gradle_status"
+fi
+if [[ -n "${PODYOM_COMPARE_BASELINE:-}" ]]; then
+  # The Direct Boot check reboots the emulator. Run it after the video tests
+  # have finished on the initial boot and their screenshots have been collected.
+  if adb shell pm path ru.podyom | rg -q '^package:'; then
+    adb uninstall ru.podyom
+  fi
+  python3 scripts/measure-android.py "$PODYOM_COMPARE_BASELINE" dist/podyom-debug.apk \
+    "app/build/instrumentation-api$api_level/performance" --verify-recovery
+fi

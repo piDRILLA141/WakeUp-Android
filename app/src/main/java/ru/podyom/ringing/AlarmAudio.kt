@@ -43,6 +43,7 @@ class AlarmAudio(
     private var source: Uri? = null
     private var player: MediaPlayer? = null
     private var ready = false
+    private var appliedVolume: Float? = null
     private var preparedBy = 0L
     private var startedAt: Long? = null
     private var ringStartedAt = 0L
@@ -260,7 +261,9 @@ class AlarmAudio(
         if (!ready) return
         val elapsed = SystemClock.elapsedRealtime() - (startedAt ?: return)
         val volume = AlarmEscalation.playerVolume(run, elapsed)
-        runCatching { current.setVolume(volume, volume) }.onFailure { broken(AudioSignal.PLAYER_ERROR) }
+        if (volume == appliedVolume) return
+        runCatching { current.setVolume(volume, volume) }
+            .onSuccess { appliedVolume = volume }.onFailure { broken(AudioSignal.PLAYER_ERROR) }
     }
 
     private fun broken(reason: AudioSignal) {
@@ -286,6 +289,7 @@ class AlarmAudio(
         val current = player
         player = null
         ready = false
+        appliedVolume = null
         if (current != null) runCatching { current.release() }
     }
 

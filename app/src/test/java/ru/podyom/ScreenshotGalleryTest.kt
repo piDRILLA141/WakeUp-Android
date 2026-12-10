@@ -99,6 +99,7 @@ class ScreenshotGalleryTest {
         compose.onNodeWithText("Утренний звонок").assertIsDisplayed()
         save("groups-expanded")
         compose.onNodeWithText("Статистика").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Подтверждённые подъёмы").fetchSemanticsNodes().isNotEmpty() }
         save("statistics")
         compose.onNodeWithTag("home-content").performScrollToNode(hasText("История пробуждений"))
         save("history")

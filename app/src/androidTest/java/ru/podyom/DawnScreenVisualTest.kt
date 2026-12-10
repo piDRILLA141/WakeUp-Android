@@ -85,6 +85,8 @@ class DawnScreenVisualTest {
         val destination = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
             ?.let(::File) ?: app.filesDir
         val folder = File(destination, "dawn-visual").apply { mkdirs() }
+        // The app sets insets appearance immediately. System UI renders the icon transition afterward.
+        instrumentation.uiAutomation.waitForIdle(500, 5_000)
         val end = SystemClock.elapsedRealtime() + 10_000L
         do {
             val bitmap = instrumentation.uiAutomation.takeScreenshot()

@@ -182,11 +182,14 @@ private fun PhotoCameraPanel(
             ticket.set(0)
             waiting.set(0)
             camera?.cameraInfo?.cameraState?.removeObserver(cameraState)
-            camera?.let { if (torch) runCatching { it.cameraControl.enableTorch(false) } }
+            camera?.takeIf { it.cameraInfo.hasFlashUnit() }?.let { runCatching { it.cameraControl.enableTorch(false) } }
+            camera = null
+            ready = false
+            torch = false
             analysisUse?.clearAnalyzer()
             val active = listOfNotNull(previewUse, analysisUse)
-            if (active.isNotEmpty()) provider?.unbind(*active.toTypedArray())
-            executor.shutdown()
+            try { if (active.isNotEmpty()) provider?.unbind(*active.toTypedArray()) }
+            finally { executor.shutdown() }
         }
     }
     LaunchedEffect(shot) {
@@ -208,7 +211,9 @@ private fun PhotoCameraPanel(
             val wanted = !torch
             val result = lamp.cameraControl.enableTorch(wanted)
             result.addListener({
-                runCatching { result.get() }.onSuccess { torch = wanted }.onFailure { message = "Фонарик недоступен." }
+                if (camera === lamp) {
+                    runCatching { result.get() }.onSuccess { torch = wanted }.onFailure { message = "Фонарик недоступен." }
+                }
             }, ContextCompat.getMainExecutor(context))
         }) { Text(if (torch) "Выключить фонарик" else "Включить фонарик") }
     }

@@ -6,6 +6,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.filters.SdkSuppress
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.*
 import org.junit.Assert.*
@@ -24,6 +25,29 @@ class EditorTest {
         compose.runOnIdle { assertNull(saved) }
         compose.onNodeWithText("Сохранить будильник").assertIsDisplayed().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.runOnIdle {assertEquals(6,saved!!.hour);assertEquals(45,saved!!.minute)}
+    }
+
+    @Test fun draftRestorationKeepsTheEditedNameAndTime() {
+        val restoration = StateRestorationTester(compose)
+        var saved: Pair<AlarmPlan, PrivateAlarm>? = null
+        restoration.setContent {
+            PodyomTheme {
+                AlarmEditor(AlarmPlan("restored-editor"), PrivateAlarm(), {}, { plan, profile -> saved = plan to profile })
+            }
+        }
+        compose.onNodeWithText("Название").performTextReplacement("Мой черновик")
+        val time = compose.onNodeWithText("Время · ЧЧ:ММ")
+        time.performTextReplacement("06:25")
+        time.performImeAction()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Мой черновик").assertExists()
+        compose.onNodeWithText("Время · ЧЧ:ММ").assertTextContains("06:25")
+        compose.onNodeWithText("Сохранить будильник").performClick()
+        compose.runOnIdle {
+            assertEquals(6, saved?.first?.hour)
+            assertEquals(25, saved?.first?.minute)
+            assertEquals("Мой черновик", saved?.second?.title)
+        }
     }
     @SdkSuppress(minSdkVersion = 29)
     @Test fun keyboardDoesNotCoverTheSaveActionAndTheTimeRemainsEditable() {

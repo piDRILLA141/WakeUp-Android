@@ -105,7 +105,8 @@ object PhotoMatcher {
 
         // Fixed seed gives reproducible outcomes. Bias the initial draws towards the most distinctive matches.
         val random = java.util.Random(2089)
-        var best = emptyList<Pairing>()
+        var bestModel: Affine? = null
+        var bestCount = 0
         for (iteration in 0 until 320) {
             checkCancelled(cancelled)
             val pool = if (iteration < 100) min(matches.size, 32) else matches.size
@@ -114,9 +115,13 @@ object PhotoMatcher {
             val k = random.nextInt(pool)
             if (i == j || j == k || i == k) continue
             val model = Affine.fit(matches[i], matches[j], matches[k]) ?: continue
-            val inliers = matches.filter { model.fits(it) }
-            if (inliers.size > best.size) best = inliers
+            val count = matches.count(model::fits)
+            if (count > bestCount) {
+                bestModel = model
+                bestCount = count
+            }
         }
+        val best = bestModel?.let { matches.filter(it::fits) }.orEmpty()
         val spreadA = coverage(best.map { it.from }, reference.width, reference.height)
         val spreadB = coverage(best.map { it.to }, sample.width, sample.height)
         val enough = best.size >= MIN_MATCHES && best.size * 100 >= matches.size * 43 &&
@@ -153,23 +158,41 @@ object PhotoMatcher {
         val width = frame.width
         val height = frame.height
         val response = FloatArray(width * height)
+        val columnXX = IntArray(width)
+        val columnYY = IntArray(width)
+        val columnXY = IntArray(width)
+        // The Harris response uses sums over a 5×5 window. Keep the vertical
+        // sums as the window moves down, then slide horizontally within a row.
+        fun accumulateRow(y: Int, sign: Int) {
+            for (x in PATCH_RADIUS - 2 .. width - PATCH_RADIUS + 1) {
+                val gx = frame.at(x + 1, y) - frame.at(x - 1, y)
+                val gy = frame.at(x, y + 1) - frame.at(x, y - 1)
+                columnXX[x] += sign * gx * gx
+                columnYY[x] += sign * gy * gy
+                columnXY[x] += sign * gx * gy
+            }
+        }
+        for (y in PATCH_RADIUS - 2 until PATCH_RADIUS + 2) accumulateRow(y, 1)
         for (y in PATCH_RADIUS until height - PATCH_RADIUS) {
             if (y % 16 == 0) checkCancelled(cancelled)
+            accumulateRow(y + 2, 1)
+            var xx = 0
+            var yy = 0
+            var xy = 0
+            for (x in PATCH_RADIUS - 2 .. PATCH_RADIUS + 2) {
+                xx += columnXX[x]
+                yy += columnYY[x]
+                xy += columnXY[x]
+            }
             for (x in PATCH_RADIUS until width - PATCH_RADIUS) {
-                var xx = 0
-                var yy = 0
-                var xy = 0
-                for (dy in -2..2) for (dx in -2..2) {
-                    val gx = frame.at(x + dx + 1, y + dy) - frame.at(x + dx - 1, y + dy)
-                    val gy = frame.at(x + dx, y + dy + 1) - frame.at(x + dx, y + dy - 1)
-                    xx += gx * gx
-                    yy += gy * gy
-                    xy += gx * gy
-                }
                 val trace = xx.toFloat() + yy
                 val score = xx.toFloat() * yy - xy.toFloat() * xy - 0.045f * trace * trace
                 if (score >= 2_200_000f) response[y * width + x] = score
+                xx += columnXX[x + 3] - columnXX[x - 2]
+                yy += columnYY[x + 3] - columnYY[x - 2]
+                xy += columnXY[x + 3] - columnXY[x - 2]
             }
+            accumulateRow(y - 2, -1)
         }
         val candidates = ArrayList<Corner>()
         for (y in PATCH_RADIUS until height - PATCH_RADIUS) for (x in PATCH_RADIUS until width - PATCH_RADIUS) {

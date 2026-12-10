@@ -55,21 +55,35 @@ class AlarmVideoTest {
         } finally { resolver.delete(uri, null, null) }
     }
 
-    @Test fun missingDocumentFallsBackAndClosingPreviewReleasesWorker() {
+    @Test fun missingDocumentFallsBackAndWorkerIsBoundToThePreviewSurface() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val missing = Uri.parse("content://ru.podyom.missing/video")
         assertNull(context.readableVideo(missing.toString()))
         assertNull(context.readableVideo("https://example.invalid/video"))
         val before = Thread.getAllStackTraces().keys
-        lateinit var worker: Thread
         instrumentation.runOnMainSync {
             val view = MutedVideoView(context, missing, false) {}
-            worker = Thread.getAllStackTraces().keys.single { it !in before && it.name == "alarm-video" }
+            assertTrue(Thread.getAllStackTraces().keys.none { it !in before && it.name == "alarm-video" })
             view.close()
             view.close()
         }
-        worker.join(3000)
-        assertFalse(worker.isAlive)
+        val unavailable = java.util.concurrent.CountDownLatch(1)
+        androidx.test.core.app.ActivityScenario.launch(ru.podyom.ui.MainActivity::class.java).use { scenario ->
+            lateinit var view: MutedVideoView
+            scenario.onActivity { activity ->
+                view = MutedVideoView(activity, missing, false) { unavailable.countDown() }
+                activity.setContentView(view)
+            }
+            assertTrue("The missing document must notify the caller", unavailable.await(8, java.util.concurrent.TimeUnit.SECONDS))
+            val worker = Thread.getAllStackTraces().keys.single { it !in before && it.name == "alarm-video" }
+            scenario.onActivity { activity ->
+                view.close()
+                view.close()
+                activity.setContentView(android.view.View(activity))
+            }
+            worker.join(3000)
+            assertFalse(worker.isAlive)
+        }
     }
 }

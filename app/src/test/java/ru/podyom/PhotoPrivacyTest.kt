@@ -64,7 +64,7 @@ class PhotoPrivacyTest {
         user.setUserUnlocked(true)
         org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
         var clock = System.currentTimeMillis()
-        val engine = AlarmEngine(app, clock = { clock })
+        val engine = AlarmEngine(app, clock = { clock }, elapsed = { clock })
         val plan = AlarmPlan("ref-alarm", missions = listOf(MissionSpec(MissionKind.PHOTO, 1)))
         val template = PhotoReference(requireNotNull(PhotoMatcher.extract(pattern(51)).template))
         engine.save(plan, PrivateAlarm(), testAt = clock + 500, photoDraft = template)

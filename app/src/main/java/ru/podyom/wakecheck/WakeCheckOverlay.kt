@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.*
 import android.widget.*
@@ -26,7 +27,8 @@ class WakeCheckOverlay(private val context:Context,private val scope:CoroutineSc
     private var timer:Job?=null
     private var deadline=0L
     fun refresh(run:AlarmRun?,foreground:Boolean) {
-        if(run==null || foreground || !enhancedChecks(context) || !Settings.canDrawOverlays(context) ||
+        if(run==null || foreground || !context.getSystemService(PowerManager::class.java).isInteractive ||
+            !enhancedChecks(context) || !Settings.canDrawOverlays(context) ||
             context.getSystemService(KeyguardManager::class.java).isKeyguardLocked || System.currentTimeMillis()>=run.deadline) {close();return}
         if (shownRun?.checkKey == run.checkKey && deadline == run.deadline && panel != null) return
         close()
@@ -92,7 +94,7 @@ class WakeCheckOverlay(private val context:Context,private val scope:CoroutineSc
             timer=scope.launch {while(isActive) {
                 val now=System.currentTimeMillis()
                 if(now>=run.deadline || !Settings.canDrawOverlays(context) || context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {close();break}
-                countdown.text=remainingText(run.deadline,now);delay(250)
+                countdown.text=remainingText(run.deadline,now);delay(nextSecondTick(run.deadline, now))
             }}
         } catch(e:RuntimeException) {
             context.app.journal.report(TechnicalEvent.LAUNCH_ERROR, run.id, run.version, "overlay_window")

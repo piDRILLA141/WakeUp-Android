@@ -22,12 +22,31 @@ import java.util.UUID
     val sleepReminder: SleepSettings? = null, val mediaDefaults: PrivateAlarm? = null)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
-    val alarms = app.runtime.dao().observeAlarms().map { list -> list.map { it.model() } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val dao = app.runtime.dao()
+    val alarms = dao.observeAlarms().distinctUntilChanged().map { list -> list.map { it.model() } }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val groups = app.runtime.dao().observeGroups().map { rows -> rows.map { it.model() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val rows = app.runtime.dao().observeRuns().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val runs = rows.map { list -> list.map { it.model() } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val profiles = app.privateDb.dao().profiles().map { rows -> rows.associate { it.id to codec.decodeFromString<PrivateAlarm>(it.json) } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    val rows = dao.observeLiveRuns().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val runs = rows.map { list -> list.map { it.model() } }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
+    val history = dao.observeRuns().distinctUntilChanged().map { rows -> rows.map { it.model() } }
+        .flowOn(Dispatchers.Default)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val profiles = combine(alarms, groups, runs) { plans, categories, active ->
+        buildSet {
+            plans.forEach { add(it.privateKey) }
+            categories.forEach { add(it.id) }
+            active.forEach { add(it.plan.privateKey) }
+        }
+    }.distinctUntilChanged().flatMapLatest { keys ->
+        // Keep each IN clause within the SQLite parameter limit on older Android versions.
+        val batches = keys.chunked(500).map { app.privateDb.dao().profiles(it).distinctUntilChanged() }
+        if (batches.isEmpty()) flowOf(emptyList()) else combine(batches) { it.flatMap { rows -> rows } }
+    }.map { rows -> rows.associate { it.id to codec.decodeFromString<PrivateAlarm>(it.json) } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptyMap())
     val defaults = app.runtime.dao().observeMediaKey().map { key -> key?.let { app.engine.profile(it) } ?: PrivateAlarm() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PrivateAlarm())
     fun media(value: PrivateAlarm, sound: Boolean, all: Boolean) = action { app.engine.updateMedia(value, sound, all) }
@@ -57,8 +76,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun save(plan: AlarmPlan, profile: PrivateAlarm, photoDraft: PhotoReference? = null, done: () -> Unit) = action {
         app.engine.save(plan, profile, photoDraft = photoDraft)
-        val next = app.runtime.dao().runs().map { it.model() }.firstOrNull { it.plan.id == plan.id && it.state == RunState.SCHEDULED }
-        messages.emit(if (next == null) "Будильник сохранён и выключен" else "Будильник прозвонит через ${duration(next.eventAt - System.currentTimeMillis())}")
+        val next = dao.scheduledAt(plan.id)
+        messages.emit(if (next == null) "Будильник сохранён и выключен" else "Будильник прозвонит через ${duration(next - System.currentTimeMillis())}")
         done()
     }
     fun enabled(id: String, value: Boolean) = action { app.engine.enable(id, value) }
@@ -66,9 +85,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun skip(id: String) = action { app.engine.skip(id) }
     val scheduleBusy = MutableStateFlow(false)
     val scheduleCompleted = MutableStateFlow(0)
-    val audioEvents = app.runtime.dao().observeEvents().map { events ->
-        events.mapNotNull(TechnicalJournal::decode).filter { it.event.name.startsWith("AUDIO_") }.take(12)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val audioEvents = dao.observeAudioEvents().distinctUntilChanged().map { it.mapNotNull(TechnicalJournal::decode) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private fun scheduleAction(block: suspend () -> Unit) {
         if (!scheduleBusy.compareAndSet(false, true)) return

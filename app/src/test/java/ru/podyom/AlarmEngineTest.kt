@@ -2,8 +2,12 @@ package ru.podyom
 
 import android.app.AlarmManager
 import android.os.UserManager
+import android.provider.Settings
 import java.time.*
 import java.time.temporal.TemporalAdjusters
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
@@ -27,7 +31,7 @@ class AlarmEngineTest {
         app = RuntimeEnvironment.getApplication() as App
         Shadows.shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(true)
         org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
-        engine = AlarmEngine(app, clock = { clock })
+        engine = AlarmEngine(app, clock = { clock }, elapsed = { clock })
     }
     @After fun close() { app.runtime.close(); if(app.unlocked) app.privateDb.close() }
     private suspend fun runs() = app.runtime.dao().runs().map {it.model()}
@@ -66,7 +70,7 @@ class AlarmEngineTest {
         val reopened=RuntimeDatabase.open(app)
         assertEquals(saved,reopened.dao().run(r.id)!!.model());reopened.close()
         app.scheduler.cancel(saved)
-        AlarmEngine(app, clock = {clock}).restore()
+        AlarmEngine(app, clock = {clock}, elapsed = { clock }).restore()
         assertEquals(saved.eventAt,app.getSystemService(AlarmManager::class.java).nextAlarmClock.triggerTime)
         clock=saved.eventAt;engine.event(saved.id,saved.version)
         engine.update(r.id) {a,t->WakeMachine.confirm(a,t,false)}
@@ -124,6 +128,109 @@ class AlarmEngineTest {
         assertEquals(120_000L,rebased.eventAt-clock)
     }
 
+    @Test fun forwardClockJumpCannotDeliverACheckBeforeItsElapsedTime() = runBlocking {
+        var monotonic = 10_000L
+        val timed = AlarmEngine(app, { clock }, { monotonic })
+        timed.save(plan(), PrivateAlarm(), clock + 1_000)
+        val original = runs().single()
+        clock += 1_000
+        monotonic += 1_000
+        timed.event(original.id, original.version)
+        timed.update(original.id, WakeMachine::startMission)
+        timed.update(original.id) { run, now -> WakeMachine.progress(run, run.version, now) }
+        val waiting = runs().single()
+        clock += 3_600_000L
+        timed.event(waiting.id, waiting.version)
+        assertEquals(waiting, runs().single())
+        assertEquals(clock + 180_000L, app.scheduler.nextSystemAlarm()?.triggerTime)
+
+        timed.restore(recalculate = true)
+        val rebased = runs().single()
+        assertEquals(waiting.eventElapsed, rebased.eventElapsed)
+        clock += 180_000
+        monotonic += 180_000
+        timed.event(waiting.id, waiting.version)
+        assertEquals(RunState.WAITING_WAKE_CHECK, runs().single().state)
+        timed.event(rebased.id, rebased.version)
+        val check = runs().single()
+        assertEquals(RunState.WAKE_CHECK_ACTIVE, check.state)
+
+        clock += 3_600_000
+        assertEquals(CheckConfirmation.ACCEPTED, timed.confirmWake(check.checkKey))
+        assertEquals(RunState.COMPLETED, runs().single().state)
+    }
+
+    @Test fun backwardsClockJumpDoesNotReopenAnExpiredCheck() = runBlocking {
+        var monotonic = 50_000L
+        val timed = AlarmEngine(app, { clock }, { monotonic })
+        timed.save(plan(), PrivateAlarm(), clock + 1_000L)
+        val original = runs().single()
+        clock += 1_000
+        monotonic += 1_000
+        timed.event(original.id, original.version)
+        timed.update(original.id, WakeMachine::startMission)
+        timed.update(original.id) { run, now -> WakeMachine.progress(run, run.version, now) }
+        val waiting = runs().single()
+        clock = waiting.eventAt
+        monotonic = waiting.eventElapsed
+        timed.event(waiting.id, waiting.version)
+        val check = runs().single()
+        monotonic = check.eventElapsed + 2_000
+        clock -= 3_600_000
+        assertEquals(CheckConfirmation.EXPIRED, timed.confirmWake(check.checkKey))
+        timed.restore(recalculate = true)
+        val rebased = runs().single()
+        assertEquals(clock - 2_000L, rebased.deadline)
+        timed.event(rebased.id, rebased.version)
+        assertEquals(RunState.RE_RINGING, runs().single().state)
+    }
+
+    @Test fun newBootUsesTheStoredWallDeadlineBeforeUnlock() = runBlocking {
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        val original = AlarmEngine(app, { clock }, { 500_000L })
+        original.save(plan(), PrivateAlarm(), clock + 1_000L)
+        val scheduled = runs().single()
+        clock += 1_000
+        original.event(scheduled.id, scheduled.version)
+        original.update(scheduled.id, WakeMachine::startMission)
+        original.update(scheduled.id) { run, now -> WakeMachine.progress(run, run.version, now) }
+        val waiting = runs().single()
+        app.scheduler.cancel(waiting)
+
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 8)
+        Shadows.shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(false)
+        try {
+            clock = waiting.eventAt + 120_000L
+            val recovered = AlarmEngine(app, { clock }, { 10_000L })
+            recovered.restore()
+            assertNotNull(app.scheduler.nextSystemAlarm())
+            recovered.event(waiting.id, waiting.version)
+            assertEquals(RunState.RE_RINGING, runs().single().state)
+            assertNull(recovered.profile(waiting.plan.privateKey))
+        } finally {
+            Shadows.shadowOf(app.getSystemService(UserManager::class.java)).setUserUnlocked(true)
+        }
+    }
+
+    @Test fun cancelledScreenCommandStillRegistersItsDurableWakeCheck() = runBlocking {
+        engine.save(plan(), PrivateAlarm(), clock + 1_000L)
+        val scheduled = runs().single()
+        clock += 1_000
+        engine.event(scheduled.id, scheduled.version)
+        engine.update(scheduled.id, WakeMachine::startMission)
+        val command = launch(start = CoroutineStart.UNDISPATCHED) {
+            engine.update(scheduled.id) { run, now ->
+                coroutineContext.cancel()
+                WakeMachine.progress(run, run.version, now)
+            }
+        }
+        command.join()
+        val waiting = runs().single()
+        assertTrue(command.isCancelled)
+        assertEquals(RunState.WAITING_WAKE_CHECK, waiting.state)
+        assertEquals(waiting.eventAt, app.scheduler.nextSystemAlarm()?.triggerTime)
+    }
+
     @Test fun duplicateRegistersNewActiveOccurrenceAndPreservesPrivateData() = runBlocking {
         engine.save(plan().copy(hour=6,minute=30),PrivateAlarm(title="Школа",qr="own",phrase="Моя фраза"))
         val original=app.runtime.dao().alarms().single().model()
@@ -175,7 +282,7 @@ class AlarmEngineTest {
         assertNull(engine.quick());assertEquals(clock+1_200_000,created.oneShotAt)
         assertEquals(1,runs().size)
         val initial=runs().single();app.scheduler.cancel(initial)
-        AlarmEngine(app,clock={clock}).restore()
+        AlarmEngine(app,clock={clock}, elapsed = { clock }).restore()
         assertEquals(created.oneShotAt,app.scheduler.nextSystemAlarm()!!.triggerTime)
         clock=created.oneShotAt!!;engine.event(initial.id,initial.version)
         engine.update(initial.id,WakeMachine::dismissQuick)
@@ -228,7 +335,7 @@ class AlarmEngineTest {
 
     @Test fun bulkSkipRestoresAfterBootAndUndoRegistersTomorrowAgain() = runBlocking {
         val date = monday(7)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         val ids = (0..3).map { "alarm-$it" }.toSet()
         ids.forEachIndexed { index, id ->
             coordinator.save(daily(id, index * 10), PrivateAlarm(title = "Исходный"))
@@ -240,7 +347,7 @@ class AlarmEngineTest {
             Instant.ofEpochMilli(it.eventAt).atZone(testZone).toLocalDate() == date.plusDays(2) })
         assertTrue(prior.none { old -> runs().any { it.id == old.id } })
         runs().forEach(app.scheduler::cancel)
-        AlarmEngine(app, clock = { clock }, zoneId = { testZone }).restore()
+        AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone }).restore()
         assertEquals(instant(date.plusDays(2), 6), app.scheduler.nextSystemAlarm()!!.triggerTime)
         coordinator.undoSkip("alarm-0")
         assertEquals(instant(date.plusDays(1), 6), app.scheduler.nextSystemAlarm()!!.triggerTime)
@@ -252,7 +359,7 @@ class AlarmEngineTest {
 
     @Test fun skipPreservesTodayAndReportsNonMatchingAlarms() = runBlocking {
         val date = monday(5)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         coordinator.save(daily("two").copy(days = setOf(1, 2)), PrivateAlarm())
         coordinator.save(daily("weekend").copy(days = setOf(6, 7)), PrivateAlarm())
         val today = runs().first { it.plan.id == "two" }
@@ -270,7 +377,7 @@ class AlarmEngineTest {
     @Test fun fridayWeekdaysAreUnaffectedAndOneShotRequiresConfirmation() = runBlocking {
         val friday = monday(7).plusDays(4)
         clock = instant(friday, 7)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         coordinator.save(daily("weekdays").copy(days = (1..5).toSet()), PrivateAlarm())
         coordinator.save(plan("single").copy(hour = 6), PrivateAlarm())
         val old = runs()
@@ -286,12 +393,12 @@ class AlarmEngineTest {
 
     @Test fun failedRegistrationRollsBackEntireSelectionAndCancelsStagedIntent() = runBlocking {
         val date = monday(7)
-        val initial = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val initial = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         initial.save(daily("a"), PrivateAlarm())
         initial.save(daily("b", 10), PrivateAlarm())
         val old = runs().toSet()
         var registrations = 0
-        val failing = AlarmEngine(app, clock = { clock }, zoneId = { testZone }, registerReplacement = {
+        val failing = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone }, registerReplacement = {
             app.scheduler.schedule(it)
             if (++registrations == 2) error("simulated scheduler exception")
         })
@@ -307,7 +414,7 @@ class AlarmEngineTest {
     @Test fun editAndTimeZoneChangeKeepLocalSkipWithoutDuplicateOfTodaysRun() = runBlocking {
         val day = monday(5)
         var zone = testZone
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { zone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { 10_000L }, zoneId = { zone })
         coordinator.save(daily("a"), PrivateAlarm())
         coordinator.skipTomorrow(setOf("a"), false)
         val current = runs().single()
@@ -342,7 +449,7 @@ class AlarmEngineTest {
 
     @Test fun defaultSessionRetiresOldMissionsAndOnlyLatestCanScheduleCheck() = runBlocking {
         val day = monday(5)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         repeat(3) { i -> coordinator.save(daily("wake$i", i * 10).copy(missions = listOf(MissionSpec(count = 1))), PrivateAlarm()) }
         val scheduled = runs().sortedBy { it.scheduledAt }
         scheduled.forEach { run ->
@@ -364,7 +471,7 @@ class AlarmEngineTest {
 
     @Test fun lateEarlierSignalDoesNotReplaceTheNewerMission() = runBlocking {
         val day = monday(5)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         coordinator.save(daily("early"), PrivateAlarm())
         coordinator.save(daily("later", 10), PrivateAlarm())
         val (early, later) = runs().sortedBy { it.scheduledAt }
@@ -377,7 +484,7 @@ class AlarmEngineTest {
 
     @Test fun groupSwitchPreservesTheIndividualSwitchesAndRemovingGroupKeepsPlans() = runBlocking {
         monday(5)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         val group = coordinator.createGroup("Школа")
         coordinator.save(daily("on").copy(groupId = group.id), PrivateAlarm())
         coordinator.save(daily("off").copy(groupId = group.id, enabled = false), PrivateAlarm())
@@ -395,7 +502,7 @@ class AlarmEngineTest {
 
     @Test fun backupsAreCancelledOnlyAfterLastCheckAndCanBeRestored() = runBlocking {
         val day = monday(5)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         val group = coordinator.createGroup("Школа", cancelBackups = true)
         val otherGroup = coordinator.createGroup("Другой")
         coordinator.save(daily("primary").copy(groupId = group.id, checkCount = 2, laterCheckSeconds = 10,
@@ -433,7 +540,7 @@ class AlarmEngineTest {
 
     @Test fun groupSubstitutesItsOwnCheckButKeepsSnoozeAndOtherGroups() = runBlocking {
         monday(5)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         val group = coordinator.createGroup("Утро")
         val other = coordinator.createGroup("Другой график")
         val at = clock + 10_000
@@ -457,7 +564,7 @@ class AlarmEngineTest {
 
     @Test fun successfulMissionWithoutWakeCheckCancelsBackupsOnlyForAnOptedInGroup() = runBlocking {
         val day = monday(5)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         for (cancelBackups in listOf(false, true)) {
             val group = coordinator.createGroup("Группа $cancelBackups", cancelBackups = cancelBackups)
             val id = "primary-$cancelBackups"
@@ -480,7 +587,7 @@ class AlarmEngineTest {
 
     @Test fun expiryAndEmergencyDoNotCancelBackups() = runBlocking {
         monday(5)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         val group = coordinator.createGroup("Утро", cancelBackups = true)
         coordinator.save(daily("a").copy(groupId = group.id, wakeDelaySeconds = 5,
             confirmSeconds = 5, missions = listOf(MissionSpec(count = 1))), PrivateAlarm())
@@ -503,7 +610,7 @@ class AlarmEngineTest {
 
     @Test fun tomorrowGroupSkipCanBeUndoneInOneOperation() = runBlocking {
         val day = monday(8)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         val group = coordinator.createGroup("Утро")
         coordinator.save(daily("daily").copy(groupId = group.id), PrivateAlarm())
         coordinator.save(daily("weekly").copy(groupId = group.id, days = setOf(day.dayOfWeek.value)), PrivateAlarm())
@@ -523,7 +630,7 @@ class AlarmEngineTest {
 
     @Test fun laterRingsPreemptAndEndingQueueLeavesFutureAlarmsAndWakeChecks() = runBlocking {
         val day = monday(5)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         for (i in 0..3) coordinator.save(daily("a$i", i * 10).copy(independent = true), PrivateAlarm())
         for (i in 0..3) {
             val next = runs().single { it.plan.id == "a$i" && it.state == RunState.SCHEDULED }
@@ -544,7 +651,7 @@ class AlarmEngineTest {
 
     @Test fun secondSkipDoesNotBringBackPreviouslySkippedToday() = runBlocking {
         val date = monday(7)
-        val coordinator = AlarmEngine(app, clock = { clock }, zoneId = { testZone })
+        val coordinator = AlarmEngine(app, clock = { clock }, elapsed = { clock }, zoneId = { testZone })
         coordinator.save(daily("a"), PrivateAlarm())
         coordinator.skipTomorrow(setOf("a"), false)
         clock = instant(date.plusDays(1), 5)

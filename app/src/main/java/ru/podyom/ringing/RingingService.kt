@@ -12,6 +12,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ru.podyom.alarm.AlarmNotifications
@@ -24,11 +25,10 @@ class RingingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var audio: AlarmAudio
     private lateinit var overlay: WakeCheckOverlay
-    private var activeId: String? = null
+    private var activeRing: AlarmRun? = null
     private var publishedCheck: Pair<CheckKey, Int>? = null
     private var expiration: Job? = null
     private var expiresAt: Long? = null
-    private var audioVersion = 0
     private var observer: Job? = null
     private val commands = Mutex()
     private var inFlight = 0
@@ -46,8 +46,9 @@ class RingingService : Service() {
         ServiceCompat.startForeground(this, AlarmNotifications.SERVICE_ID, AlarmNotifications.ringing(this),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED else 0)
         audio = AlarmAudio(this, scope) { id, signal ->
-            app.engine.recordAudio(id, audioVersion, signal)
-            if (id == activeId) {
+            val active = activeRing
+            if (active != null && id == active.id) {
+                app.engine.recordAudio(id, active.version, signal)
                 signal.detail?.let { AlarmNotifications.audioFailure(this, id, it) }
                 if (signal == AudioSignal.PLAYBACK_STARTED &&
                     getSystemService(android.media.AudioManager::class.java).getStreamVolume(android.media.AudioManager.STREAM_ALARM) > 0) {
@@ -62,31 +63,39 @@ class RingingService : Service() {
             addAction(Intent.ACTION_SCREEN_OFF)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "podyom:dispatch").apply {
-            acquire(30_000)
+            setReferenceCounted(false)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lock?.acquire(30_000)
         inFlight++
         scope.launch {
             commands.withLock {
                 try {
-                    val id = intent?.getStringExtra("runId")
-                    when {
-                        id == null -> app.engine.restore(recoverSound = false)
-                        intent?.getBooleanExtra("confirmWake", false) == true ->
-                            app.engine.confirmCheck(id, expectedVersion = intent.getIntExtra("version", -1))
-                        else -> app.engine.event(id, intent?.getIntExtra("version", -1) ?: -1)
+                    try {
+                        if (intent == null) {
+                            app.engine.restore(recoverSound = false)
+                        } else {
+                            val id = intent.getStringExtra("runId")
+                            if (id != null) {
+                                val version = intent.getIntExtra("version", -1)
+                                if (intent.getBooleanExtra("confirmWake", false)) app.engine.confirmCheck(id, expectedVersion = version)
+                                else app.engine.event(id, version)
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AlarmNotifications.failure(this@RingingService, e.message ?: "Ошибка обработки события")
+                    } finally {
+                        inFlight--
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    AlarmNotifications.failure(this@RingingService, e.message ?: "Ошибка обработки события")
+                    if (observer == null) observe()
+                    refresh()
                 } finally {
-                    inFlight--
+                    if (inFlight == 0) releaseDispatchLock()
                 }
-                if (observer == null) observe()
-                refresh()
             }
         }
         return START_STICKY
@@ -94,13 +103,12 @@ class RingingService : Service() {
 
     private fun observe() {
         observer = scope.launch {
-            combine(app.runtime.dao().observeLiveRuns(), app.foreground) { _, _ -> Unit }
+            combine(app.runtime.dao().observeRingingRuns("").distinctUntilChanged(), app.foreground) { _, _ -> Unit }
                 .collect { commands.withLock { refresh() } }
         }
     }
 
     private suspend fun refresh() {
-        val now = System.currentTimeMillis()
         var runs = app.engine.snapshot()
         val elapsedNow = SystemClock.elapsedRealtime()
         if (runs.any { it.sounding && elapsedNow >= app.engine.ringExpiresElapsed(it) }) {
@@ -108,15 +116,15 @@ class RingingService : Service() {
             runs = app.engine.snapshot()
         }
         val selected = RingingPriority.next(runs)
-        val check = nextActiveCheck(runs, now)
+        val check = nextActiveCheck(runs, System.currentTimeMillis())
         watchExpiration(runs)
         overlay.refresh(check, app.foreground.value)
 
         if (selected == null) {
-            if (activeId != null) {
+            if (activeRing != null) {
                 audio.stop()
-                app.melodyPreview.setAlarmActive(false)
-                activeId = null
+                app.setAlarmAudioActive(false)
+                activeRing = null
                 AlarmNotifications.clearAudioFailure(this)
             }
             if (inFlight > 0) return
@@ -133,17 +141,18 @@ class RingingService : Service() {
         }
 
         publishedCheck = null
-        audioVersion = selected.version
-        if (activeId == selected.id) {
-            audio.update(selected)
+        val previous = activeRing
+        if (previous != null && previous.id == selected.id && previous.ringingSince == selected.ringingSince && previous.cycle == selected.cycle) {
+            activeRing = selected
+            if (previous != selected) audio.update(selected)
             return
         }
 
         // Release the old player before resolving the new profile. The engine keeps only independent runs and runs protected from replacement.
-        app.melodyPreview.setAlarmActive(true)
+        app.setAlarmAudioActive(true)
         audio.stop()
         AlarmNotifications.clearAudioFailure(this)
-        activeId = selected.id
+        activeRing = selected
         val profile = runCatching { app.engine.profile(selected.plan.privateKey) }.getOrNull()
         app.journal.report(TechnicalEvent.RING_PRIORITY_CHANGED, selected.id, selected.version)
         val ringingAge = WakeMachine.RING_LIMIT_MILLIS - (app.engine.ringExpiresElapsed(selected) - SystemClock.elapsedRealtime())
@@ -174,11 +183,15 @@ class RingingService : Service() {
         unregisterReceiver(screenReceiver)
         overlay.close()
         audio.stop()
-        app.melodyPreview.setAlarmActive(false)
+        app.setAlarmAudioActive(false)
         AlarmNotifications.clearAudioFailure(this)
         scope.cancel()
-        lock?.let { if (it.isHeld) it.release() }
+        releaseDispatchLock()
         super.onDestroy()
+    }
+
+    private fun releaseDispatchLock() {
+        lock?.let { if (it.isHeld) it.release() }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
