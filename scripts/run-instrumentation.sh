@@ -19,9 +19,16 @@ graphics=(-gpu software -feature -Vulkan)
 adb_timeout=150
 if [[ "$api_level" == 37 ]]; then
   # The default 320x640 AVD for 37.0 did not bring up adbd on the CI runner.
-  # SurfaceFlinger in the 37.0 image aborts in GoldfishMapper::readFromHost
-  # when the pre-37 Vulkan workaround is used. Keep Vulkan available here.
-  graphics=(-gpu swiftshader)
+  # Both API 37.0 and 37.2 can abort in SurfaceFlinger's RegionSampling thread
+  # (GoldfishMapper::readFromHost, hasReadColorBufferDma) before app installation.
+  # Use the non-DMA path for software rendering on this emulator only.
+  features="$("$ANDROID_HOME/emulator/emulator" -feature-list 2>&1 || true)"
+  printf '%s\n' "$features" | grep -Ei 'dma|directmem|readcolorbuffer|gfxstream|gralloc' || true
+  disable=-GLDMA,-GLDMA2
+  for feature in GLReadColorBufferDma ReadColorBufferDma ReadColorBufferDMA; do
+    if grep -qw "$feature" <<< "$features"; then disable+=",-$feature"; fi
+  done
+  graphics=(-gpu swiftshader -feature "$disable")
   hardware=(--device pixel_6)
   options=(-cores 2 -memory 3072 -partition-size 6144 -show-kernel)
   adb_timeout=300
@@ -45,7 +52,7 @@ cleanup() {
   if [ "$status" -ne 0 ]; then
     tail -100 "$RUNNER_TEMP/podyom-emulator-$api_level.log"
     if [[ "$api_level" == 37 ]]; then
-      timeout 10s adb logcat -b crash -d -t 90 || true
+      timeout 10s adb logcat -b crash -d -t 60 || true
     fi
   fi
   adb -s emulator-5554 emu kill || kill "$emulator_pid" || true
@@ -60,9 +67,9 @@ if [[ "$api_level" == 37 ]]; then
   # BOOT_COMPLETED can precede a zygote restart on a freshly created AVD.
   timeout 150s bash -c '
     until
-      pid="$(adb shell pidof system_server | tr -d "\r")" &&
-      test -n "$pid" && sleep 12 &&
-      test "$pid" = "$(adb shell pidof system_server | tr -d "\r")" &&
+      pid="$(adb shell pidof system_server surfaceflinger | tr -d "\r")" &&
+      test -n "$pid" && sleep 26 &&
+      test "$pid" = "$(adb shell pidof system_server surfaceflinger | tr -d "\r")" &&
       adb shell input keyevent KEYCODE_WAKEUP &&
       adb shell wm dismiss-keyguard &&
       adb shell wm size | grep -q 864x1920 &&
