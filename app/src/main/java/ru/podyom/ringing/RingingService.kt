@@ -12,6 +12,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,6 +20,7 @@ import ru.podyom.alarm.AlarmNotifications
 import ru.podyom.app
 import ru.podyom.core.*
 import ru.podyom.data.TechnicalEvent
+import ru.podyom.data.enhancedChecks
 import ru.podyom.wakecheck.WakeCheckOverlay
 
 class RingingService : Service() {
@@ -26,7 +28,9 @@ class RingingService : Service() {
     private lateinit var audio: AlarmAudio
     private lateinit var overlay: WakeCheckOverlay
     private var activeRing: AlarmRun? = null
-    private var publishedCheck: Pair<CheckKey, Int>? = null
+    private var overlayStatus = false
+    private var lastStartId = 0
+    private var foregroundAttached = false
     private var expiration: Job? = null
     private var expiresAt: Long? = null
     private var observer: Job? = null
@@ -37,14 +41,25 @@ class RingingService : Service() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            scope.launch { commands.withLock { refresh() } }
+            scope.launch {
+                commands.withLock {
+                    if (intent.action == Intent.ACTION_SCREEN_OFF) app.engine.leaveMissions()
+                    refresh()
+                }
+            }
         }
+    }
+
+    private fun ensureForeground() {
+        if (foregroundAttached) return
+        ServiceCompat.startForeground(this, AlarmNotifications.SERVICE_ID, AlarmNotifications.ringing(this),
+            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED else 0)
+        foregroundAttached = true
     }
 
     override fun onCreate() {
         super.onCreate()
-        ServiceCompat.startForeground(this, AlarmNotifications.SERVICE_ID, AlarmNotifications.ringing(this),
-            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED else 0)
+        ensureForeground()
         audio = AlarmAudio(this, scope) { id, signal ->
             val active = activeRing
             if (active != null && id == active.id) {
@@ -57,6 +72,11 @@ class RingingService : Service() {
             }
         }
         overlay = WakeCheckOverlay(this, scope)
+        scope.launch {
+            app.ringingVisible.drop(1).collect { visible ->
+                if (!visible) commands.withLock { app.engine.leaveMissions() }
+            }
+        }
         ContextCompat.registerReceiver(this, screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -68,6 +88,9 @@ class RingingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A new delivery can still reach this instance between stopSelf and onDestroy.
+        ensureForeground()
+        lastStartId = startId
         lock?.acquire(30_000)
         inFlight++
         scope.launch {
@@ -128,21 +151,25 @@ class RingingService : Service() {
                 AlarmNotifications.clearAudioFailure(this)
             }
             if (inFlight > 0) return
-            if (check != null) {
-                if (publishedCheck != (check.checkKey to check.version)) {
-                    publishedCheck = check.checkKey to check.version
-                    notifications.notify(AlarmNotifications.SERVICE_ID, AlarmNotifications.checkForeground(this, check))
+            // The tagged check notification and exact deadline already survive this service.
+            // Only the optional system overlay needs a running foreground service.
+            if (check != null && enhancedChecks(this) && android.provider.Settings.canDrawOverlays(this)) {
+                if (!overlayStatus) {
+                    overlayStatus = true
+                    notifications.notify(AlarmNotifications.SERVICE_ID, AlarmNotifications.overlayStatus(this))
                 }
-            } else {
+            } else if (foregroundAttached) {
+                overlayStatus = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                foregroundAttached = false
+                stopSelf(lastStartId)
             }
             return
         }
 
-        publishedCheck = null
+        overlayStatus = false
         val previous = activeRing
-        if (previous != null && previous.id == selected.id && previous.ringingSince == selected.ringingSince && previous.cycle == selected.cycle) {
+        if (previous?.ringKey == selected.ringKey) {
             activeRing = selected
             if (previous != selected) audio.update(selected)
             return
@@ -153,7 +180,17 @@ class RingingService : Service() {
         audio.stop()
         AlarmNotifications.clearAudioFailure(this)
         activeRing = selected
-        val profile = runCatching { app.engine.profile(selected.plan.privateKey) }.getOrNull()
+        val profile = try { app.engine.profile(selected.plan.privateKey) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+        // Profile lookup can suspend while a dismissal or another alarm commits.
+        val current = RingingPriority.next(app.engine.snapshot())
+        if (current != selected) {
+            activeRing = null
+            app.setAlarmAudioActive(false)
+            scope.launch { commands.withLock { refresh() } }
+            return
+        }
         app.journal.report(TechnicalEvent.RING_PRIORITY_CHANGED, selected.id, selected.version)
         val ringingAge = WakeMachine.RING_LIMIT_MILLIS - (app.engine.ringExpiresElapsed(selected) - SystemClock.elapsedRealtime())
         audio.start(selected, profile, ringingAge)

@@ -10,15 +10,22 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "ru.podyom"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 28
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.8.0"
+        versionCode = 13
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
         getByName("debug") {
-            if (providers.gradleProperty("podyomUnsignedApk").orNull == "true") {
+            val unsigned = providers.gradleProperty("podyomUnsignedApk").orNull == "true"
+            if (providers.gradleProperty("podyomTrial").orNull == "true") {
+                require(!unsigned) { "Пробная сборка использует только временную debug-подпись" }
+                applicationIdSuffix = ".trial"
+                versionNameSuffix = "-trial"
+                manifestPlaceholders["appLabel"] = "Подъём · Проба"
+            } else if (unsigned) {
                 signingConfig = null
             }
         }
@@ -77,5 +84,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
+    // Android 17 removed InputManager.getInstance() used by Compose's older transitive Espresso.
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.room:room-testing:2.8.3")
 }

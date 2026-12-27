@@ -15,6 +15,10 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import kotlinx.coroutines.*
+import ru.podyom.app
+import ru.podyom.core.MissionKind
+import ru.podyom.core.MissionVolume
+import ru.podyom.core.ringKey
 import ru.podyom.core.AlarmEscalation
 import ru.podyom.core.AlarmRun
 import ru.podyom.core.AudioRecovery
@@ -27,7 +31,7 @@ class AlarmAudio(
     private val scope: CoroutineScope,
     private val report: (String, AudioSignal) -> Unit,
 ) {
-    private enum class Focus { NONE, DELAYED, HELD, TRANSIENT, LOST }
+    private enum class Focus { NONE, DELAYED, HELD, TRANSIENT }
     private val manager = context.getSystemService(AudioManager::class.java)
     private val vibrator = context.getSystemService(Vibrator::class.java)
     private val handler = Handler(Looper.getMainLooper())
@@ -42,6 +46,8 @@ class AlarmAudio(
     private var owner: AlarmRun? = null
     private var source: Uri? = null
     private var player: MediaPlayer? = null
+    private val boot by lazy { context.app.engine.currentBoot }
+    private var loggedIdle = false
     private var ready = false
     private var appliedVolume: Float? = null
     private var preparedBy = 0L
@@ -71,6 +77,7 @@ class AlarmAudio(
     fun start(run: AlarmRun, profile: PrivateAlarm?, ringingAgeMillis: Long = 0) {
         stop()
         owner = run
+        loggedIdle = false
         val primary = profile?.let { Melodies.source(context, it) } ?: fallback
         source = primary.takeUnless { it == fallback }
         ringStartedAt = SystemClock.elapsedRealtime() - ringingAgeMillis.coerceAtLeast(0)
@@ -83,21 +90,47 @@ class AlarmAudio(
             signal(AudioSignal.ROUTE_MONITOR_UNAVAILABLE)
         }
         if (manager.getStreamVolume(AudioManager.STREAM_ALARM) == 0) signal(AudioSignal.VOLUME_ZERO)
+        restartMonitor()
+    }
+
+    private fun restartMonitor() {
+        monitor?.cancel()
         monitor = scope.launch {
             while (isActive) {
                 tick()
-                delay(if (owner?.plan?.rampSeconds != 0 && startedAt?.let {
-                    SystemClock.elapsedRealtime() - it < (owner?.plan?.rampSeconds ?: 0) * 1000L
-                } == true) 200L else 1_000L)
+                delay(nextTick(SystemClock.elapsedRealtime()))
             }
         }
     }
 
-    fun update(run: AlarmRun) {
-        if (owner?.id == run.id) {
-            owner = run
-            applyVolume()
+    private fun nextTick(now: Long): Long {
+        val run = owner ?: return 1_000L
+        val d = MissionVolume.valid(run, now, boot)
+        if (d != null) {
+            val age = now - d.anchor
+            val leftAt = d.leftAt
+            if (leftAt != null) {
+                if (now - leftAt < MissionVolume.LEAVE_MS) return 80L
+            } else if (age < 800L || age - d.grace in 0 until MissionVolume.RESTORE_MS) {
+                return 100L
+            }
         }
+        return if (now - ringStartedAt < run.plan.rampSeconds * 1_000L) 200L else 1_000L
+    }
+
+    private fun shouldVibrate(run: AlarmRun) = run.plan.vibrate &&
+        !(run.state == RunState.MISSION_RUNNING && run.mission.kind == MissionKind.SHAKE)
+
+    fun update(run: AlarmRun) {
+        val old = owner ?: return
+        if (old.ringKey != run.ringKey) return
+        owner = run
+        if (!shouldVibrate(run)) stopVibration()
+        if (old.duck != run.duck) {
+            loggedIdle = false
+            // Wake the monitor now, even when it was sleeping at the steady-state interval.
+            restartMonitor()
+        } else applyVolume()
     }
 
     private fun tick() {
@@ -123,7 +156,7 @@ class AlarmAudio(
             focusRequests = 0
             focusRetryAt = now
         }
-        if (run.plan.vibrate && !vibrating) {
+        if (shouldVibrate(run) && !vibrating) {
             vibrating = true
             runCatching {
                 vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 600), 0), attributes)
@@ -199,7 +232,8 @@ class AlarmAudio(
                 releasePlayer()
                 releasePreparationWakeLock()
                 abandonFocus()
-                focused = Focus.LOST
+                // Permanent loss has no corresponding gain callback. Retry within this ring's budget.
+                focusRetryAt = SystemClock.elapsedRealtime() + 2_000L
                 signal(AudioSignal.FOCUS_LOST)
             }
         }
@@ -224,7 +258,7 @@ class AlarmAudio(
                 try {
                     ready = true
                     it.isLooping = true
-                    if (startedAt == null) startedAt = SystemClock.elapsedRealtime()
+                    if (startedAt == null) startedAt = ringStartedAt
                     applyVolume()
                     if (player !== it) return@setOnPreparedListener
                     it.start()
@@ -259,8 +293,16 @@ class AlarmAudio(
         val run = owner ?: return
         val current = player ?: return
         if (!ready) return
-        val elapsed = SystemClock.elapsedRealtime() - (startedAt ?: return)
-        val volume = AlarmEscalation.playerVolume(run, elapsed)
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = now - (startedAt ?: return)
+        val factor = MissionVolume.factor(run, now, boot)
+        val volume = AlarmEscalation.playerVolume(run, elapsed, factor)
+        if (!loggedIdle && factor == 1f && MissionVolume.valid(run, now, boot)?.let {
+                it.leftAt == null && now - it.anchor >= it.grace + MissionVolume.RESTORE_MS
+            } == true) {
+            loggedIdle = true
+            signal(AudioSignal.IDLE_RESTORED)
+        }
         if (volume == appliedVolume) return
         runCatching { current.setVolume(volume, volume) }
             .onSuccess { appliedVolume = volume }.onFailure { broken(AudioSignal.PLAYER_ERROR) }
@@ -338,6 +380,7 @@ class AlarmAudio(
 
 enum class AudioSignal(val detail: String? = null) {
     PLAYBACK_STARTED,
+    IDLE_RESTORED,
     ESCALATED,
     PLAYBACK_STOPPED,
     PLAYER_ERROR,

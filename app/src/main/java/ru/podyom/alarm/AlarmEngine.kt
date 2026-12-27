@@ -16,10 +16,11 @@ import java.util.UUID
 class AlarmEngine(private val app: App, private val clock: () -> Long = System::currentTimeMillis, private val elapsed: () -> Long = android.os.SystemClock::elapsedRealtime, private val zoneId: () -> ZoneId = ZoneId::systemDefault, private val registerReplacement: (AlarmRun) -> Unit = { app.scheduler.schedule(it) }) {
     private val mutex = Mutex()
     private var lastQuickAt = Long.MIN_VALUE
+    private val lastTestAt = mutableMapOf<Boolean, Long>()
     private val db get() = app.runtime
     private val dao get() = db.dao()
     private fun now() = clock()
-    private val currentBoot by lazy {
+    internal val currentBoot by lazy {
         android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0)
     }
     private suspend fun runs() = dao.liveRuns().map { it.model() }
@@ -35,7 +36,10 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
                 ?.ringDeadlineElapsed ?: ringExpiresElapsed(next)
             anchored.copy(ringDeadlineElapsed = deadline, bootCount = currentBoot)
         } else anchored.copy(ringDeadlineElapsed = null)
-        dao.putRun(stored.row())
+        val tick = elapsed()
+        val tracked = SmartWake.track(previous, MissionVolume.transition(previous, stored, tick, currentBoot),
+            tick, currentBoot)
+        dao.putRun(tracked.row())
         if (previous?.state != next.state || reason != next.state.name) {
             dao.event(EventRow(runId = next.id, at = now(), type = reason))
             val event = when (next.state) {
@@ -52,10 +56,34 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
             if (previous?.state == RunState.MISSION_RUNNING &&
                 next.state in setOf(RunState.WAITING_WAKE_CHECK, RunState.COMPLETED)) {
                 journal.recordInTransaction(TechnicalEvent.MISSION_COMPLETED, next)
+                considerEvidence(tracked, tick)
             }
             if (next.state == RunState.RE_RINGING) journal.recordInTransaction(TechnicalEvent.WAKE_CHECK_EXPIRED, next)
         }
     }
+    /** One later sequence can support only the closest related earlier check. No background tracking. */
+    private suspend fun considerEvidence(completed: AlarmRun, tick: Long) {
+        val ungrouped = app.settings.deduplicateEnabled()
+        val (candidate, evidence) = runs().mapNotNull { r ->
+            SmartWake.evidence(r, completed, currentBoot, zoneId(), ungrouped)?.let { r to it }
+        }.maxByOrNull { it.first.scheduledAt } ?: return
+        val withProof = candidate.copy(proof = evidence)
+        val result = WakeMachine.acceptProof(withProof, now(), tick, currentBoot)
+        if (result != withProof) {
+            recordAutomaticCheck(candidate, result)
+        } else if (candidate.state == RunState.WAITING_WAKE_CHECK) {
+            // The original AlarmManager delivery still owns the configured delay and version.
+            dao.putRun(withProof.row())
+        }
+    }
+
+    private fun proofAllowed(run: AlarmRun) = run.plan.groupId != null || app.settings.deduplicateEnabled()
+
+    private suspend fun recordAutomaticCheck(previous: AlarmRun, result: AlarmRun) {
+        put(previous, result, "WAKE_CHECK_AUTOMATIC")
+        app.journal.recordInTransaction(TechnicalEvent.WAKE_CHECK_AUTOMATIC, result)
+    }
+
     private fun replaces(older: AlarmRun, newer: AlarmRun, ungrouped: Boolean) =
         WakeSessions.replaces(older, newer, zoneId(), ungrouped)
 
@@ -67,6 +95,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         val event = when (signal) {
             AudioSignal.PLAYBACK_STARTED -> TechnicalEvent.AUDIO_STARTED
             AudioSignal.ESCALATED -> TechnicalEvent.AUDIO_ESCALATED
+            AudioSignal.IDLE_RESTORED -> TechnicalEvent.VOLUME_RESTORED
             AudioSignal.USING_FALLBACK, AudioSignal.RECOVERY_RETRY -> TechnicalEvent.AUDIO_RECOVERY
             AudioSignal.FOCUS_PAUSED, AudioSignal.FOCUS_LOST, AudioSignal.FOCUS_DELAYED, AudioSignal.CALL_PAUSED -> TechnicalEvent.AUDIO_FOCUS_LOST
             AudioSignal.FOCUS_GAINED -> TechnicalEvent.AUDIO_FOCUS_REGAINED
@@ -105,9 +134,9 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         }
     }
 
-    suspend fun endCurrentRings(ids: Set<String>): Int = mutex.withLock {
+    suspend fun endCurrentRings(keys: Set<RingKey>): Int = mutex.withLock {
         val before = runs()
-        val active = before.filter { it.sounding && it.id in ids }
+        val active = before.filter { it.sounding && it.ringKey in keys }
         if (active.isEmpty()) return@withLock 0
         commitThenReconcile(before) {
             active.forEach { put(it, WakeMachine.cancel(it, now(), emergency = true), "RING_CANCELLED_BY_USER") }
@@ -119,9 +148,36 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         before: List<AlarmRun>, restoreSystem: Boolean = false, recoverSound: Boolean = false,
         change: suspend () -> Unit,
     ) = withContext(NonCancellable) {
-        db.withTransaction { change() }
+        db.withTransaction {
+            change()
+            settleChecks(before)
+        }
         reconcile(before, restoreSystem, recoverSound)
     }
+    private fun obstructionStart(rings: List<AlarmRun>, time: Long): Long? {
+        val tick = elapsed()
+        return rings.filter { it.sounding }.minOfOrNull { ring ->
+            ring.ringDeadlineElapsed?.takeIf { ring.bootCount == currentBoot }
+                ?.let { time + (it - tick) - WakeMachine.RING_LIMIT_MILLIS }
+                ?: ring.ringingSince ?: ring.firedAt
+        }
+    }
+
+    private suspend fun settleChecks(before: List<AlarmRun>) {
+        if (before.none(CheckQueue::isCheck)) return
+        val live = runs()
+        val time = now()
+        val checks = live.filter(CheckQueue::isCheck).map { alignEventToClock(it, time) }
+        val ringing = live.any { it.sounding }
+        val from = obstructionStart(before + live, time)
+        for (next in CheckQueue.changes(checks, time, from, ringing)) {
+            val previous = live.first { it.id == next.id }
+            put(previous, next)
+            app.journal.recordInTransaction(if (next.heldCheckMillis == null)
+                TechnicalEvent.CHECK_RESUMED else TechnicalEvent.CHECK_QUEUED, next)
+        }
+    }
+
     private suspend fun reconcile(before: List<AlarmRun>, restoreSystem: Boolean = false, recoverSound: Boolean = false) {
         val after = runs()
         val oldById = before.associateBy { it.id }
@@ -198,12 +254,11 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         if (deleteAlarms) {
             val before = runs()
             val ids = plans.mapTo(mutableSetOf()) { it.id }
-            db.withTransaction {
+            commitThenReconcile(before) {
                 before.filter { it.plan.id in ids }.forEach { put(it, WakeMachine.cancel(it, now())) }
                 ids.forEach { dao.deleteAlarm(it) }
                 dao.deleteGroup(id)
             }
-            reconcile(before)
             if (plans.any { it.missions.any { mission -> mission.kind == MissionKind.PHOTO } }) prunePhotos()
         } else {
             changeMembership(plans, null) { dao.deleteGroup(id) }
@@ -355,6 +410,19 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         try { save(plan,PrivateAlarm(title="Через 20 минут", commonSound=true, commonVideo=true));return plan }
         catch(e:Exception) { mutex.withLock {lastQuickAt=Long.MIN_VALUE};throw e }
     }
+    /** Debounce only the same ten-second shortcut. Distinct user alarms can coincide. */
+    suspend fun scheduleTest(fast: Boolean): Boolean {
+        val at = elapsed()
+        return mutex.withLock {
+            if (lastTestAt[fast]?.let { at - it in 0..1_500 } == true) return@withLock false
+            val plan = AlarmPlan(UUID.randomUUID().toString(), missions = listOf(MissionSpec(count = 1)),
+                wakeDelaySeconds = if (fast) 10 else 180, confirmSeconds = if (fast) 10 else 100)
+            val profile = PrivateAlarm(title = if (fast) "Тест проверки пробуждения" else "Тест будильника")
+            saveLocked(plan, profile, now() + 10_000)
+            lastTestAt[fast] = at
+            true
+        }
+    }
     // Compatibility with unversioned intents from an older installed build.
     suspend fun confirmCheck(id: String, answer: String = "", expectedVersion: Int? = null) {
         val run = dao.run(id)?.model() ?: return
@@ -380,7 +448,8 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
             CheckPage.ACTIVE -> Unit
             else -> return@withLock CheckConfirmation.CHANGED
         }
-        if (expectedVersion != null && run.version != expectedVersion) return@withLock CheckConfirmation.CHANGED
+        if (before.any { it.sounding } || (expectedVersion != null && run.version != expectedVersion))
+            return@withLock CheckConfirmation.CHANGED
         val passed = Missions.wakeCheckMath(run.seed + run.checkIndex + run.cycle).answer == answer.toIntOrNull()
         val confirmed = WakeMachine.confirm(run, time, passed)
         if (confirmed == run) return@withLock CheckConfirmation.WRONG_ANSWER
@@ -391,7 +460,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         val before = runs()
         val run = before.firstOrNull { it.id == key.runId && key.matches(it) } ?: return@withLock
         val time = now()
-        if (checkPage(key, listOf(alignEventToClock(run, time)), time) != CheckPage.ACTIVE) return@withLock
+        if (before.any { it.sounding } || checkPage(key, listOf(alignEventToClock(run, time)), time) != CheckPage.ACTIVE) return@withLock
         commitThenReconcile(before) { put(run, WakeMachine.cancel(run, time, emergency = true)) }
     }
 
@@ -558,7 +627,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         val before = runs()
         val next = before.firstOrNull { it.plan.id == id && it.state == RunState.SCHEDULED } ?: return@withLock
         commitThenReconcile(before) {
-            put(next, WakeMachine.cancel(next, now()), "SKIPPED")
+            put(next, WakeMachine.cancel(next, now()).copy(disposition = "skipped"), "SKIPPED")
             if (next.plan.days.isEmpty()) dao.putAlarm(next.plan.copy(enabled = false).row())
             else create(next.plan, Schedule.next(next.plan, Instant.ofEpochMilli(next.scheduledAt), zoneId()).toEpochMilli())
         }
@@ -569,6 +638,22 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         val time = now()
         // An RTC alarm can arrive before TIME_SET after a forward clock jump.
         val aligned = alignEventToClock(run, time)
+        val tick = elapsed()
+        if (SmartWake.canAccept(aligned, tick, currentBoot) && proofAllowed(aligned)) {
+            commitThenReconcile(before) {
+                app.journal.recordInTransaction(TechnicalEvent.ALARM_DELIVERED, run)
+                recordAutomaticCheck(run, WakeMachine.acceptProof(aligned, time, tick, currentBoot))
+            }
+            return@withLock
+        }
+        if (aligned.needsEvent && aligned.eventAt <= time &&
+            CheckQueue.blocked(aligned, obstructionStart(before, time), time)) {
+            // Settle even if the exact deadline beats the Activity or the service observer.
+            commitThenReconcile(before) {
+                app.journal.recordInTransaction(TechnicalEvent.ALARM_DELIVERED, run)
+            }
+            return@withLock
+        }
         val next = expireRing(WakeMachine.due(aligned, token, time), time)
         if (next == aligned) {
             if (run.needsEvent) app.scheduler.schedule(run, aligned.eventAt)
@@ -622,6 +707,25 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         completeTransition(before, run, changed, finalWakeCheck = false)
     }
 
+    /** Partial progress is metadata, so typing cannot invalidate an answer already in flight. */
+    suspend fun recordPrefix(origin: AlarmRun, length: Int) = mutex.withLock {
+        val row = dao.run(origin.id) ?: return@withLock
+        val current = row.model()
+        if (current.version != origin.version || current.ringKey != origin.ringKey) return@withLock
+        val updated = MissionVolume.prefix(current, length, elapsed(), currentBoot)
+        if (updated != current) dao.putRun(updated.row())
+    }
+
+    suspend fun leaveMissions() = mutex.withLock {
+        val at = elapsed()
+        db.withTransaction {
+            for (r in runs()) {
+                val next = MissionVolume.leave(r, at, currentBoot)
+                if (next != r) dao.putRun(next.row())
+            }
+        }
+    }
+
     suspend fun cancelledBackups(runId: String): Int = dao.run(runId)?.model()?.cancelledBackups ?: 0
 
     private suspend fun completeTransition(before: List<AlarmRun>, previous: AlarmRun, next: AlarmRun, finalWakeCheck: Boolean) = withContext(NonCancellable) {
@@ -637,6 +741,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
                     put(previous, next.copy(cancelledBackups = backups.size))
                     if (finalWakeCheck) app.journal.recordInTransaction(TechnicalEvent.WAKE_CHECK_CONFIRMED, previous)
                     app.journal.recordInTransaction(TechnicalEvent.GROUP_WAKE_CONFIRMED, previous)
+                    settleChecks(before)
                 }
                 true
             } catch (_: IllegalStateException) {
@@ -663,7 +768,8 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
             val plan = plans[pending.plan.id] ?: return@mapNotNull null
             if (pending.state != RunState.SCHEDULED || !plan.enabled || plan.id == confirmed.plan.id ||
                 plan.quick || plan.independent || plan.groupId != confirmed.plan.groupId ||
-                pending.scheduledAt <= time || pending.scheduledAt <= confirmed.scheduledAt ||
+                pending.scheduledAt <= time ||
+                Math.floorDiv(pending.scheduledAt, 60_000L) <= Math.floorDiv(confirmed.scheduledAt, 60_000L) ||
                 !WakeSessions.inWindow(confirmed.scheduledAt, pending.scheduledAt, zone)) return@mapNotNull null
             val updated = plan.copy(automaticSkipDay = pending.scheduledAt.asLocalDate(zone).toEpochDay(),
                 oneShotAt = if (plan.days.isEmpty()) pending.scheduledAt else null)

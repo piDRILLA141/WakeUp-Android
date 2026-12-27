@@ -15,6 +15,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowMediaPlayer
+import ru.podyom.core.MissionVolume
 import ru.podyom.core.AlarmPlan
 import ru.podyom.core.AlarmRun
 import ru.podyom.core.PrivateAlarm
@@ -103,5 +104,45 @@ class AlarmAudioTest {
             scope.cancel()
         }
         assertTrue(instances.none { runCatching { it.isPlaying }.getOrDefault(false) })
+    }
+
+    @Test fun focusAndPlayerRecreationKeepMonotonicGainAndNeverWriteTheAlarmStream() {
+        val app = RuntimeEnvironment.getApplication() as App
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val players = mutableListOf<MediaPlayer>()
+        val manager = app.getSystemService(AudioManager::class.java)
+        val systemVolume = manager.getStreamVolume(AudioManager.STREAM_ALARM)
+        val main = shadowOf(Looper.getMainLooper())
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(120_000, 0) }
+        ShadowMediaPlayer.setCreateListener { player, _ -> players += player }
+        val signals = mutableListOf<AudioSignal>()
+        val audio = AlarmAudio(app, scope) { _, s -> signals += s }
+        val start = android.os.SystemClock.elapsedRealtime()
+        val r = WakeMachine.due(AlarmRun("test", AlarmPlan("test", volume = .8f,
+            rampSeconds = 0, vibrate = false), start), 0, start)
+        val task = MissionVolume.transition(r, WakeMachine.startMission(r, start), start, app.engine.currentBoot)
+        try {
+            audio.start(task, PrivateAlarm())
+            main.idleFor(1, TimeUnit.SECONDS)
+            assertEquals(.2f, shadowOf(players.single()).leftVolume, .001f)
+            val focus = shadowOf(manager).lastAudioFocusRequest.listener
+            focus.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+            main.idleFor(26, TimeUnit.SECONDS)
+            focus.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+            main.idleFor(1, TimeUnit.SECONDS)
+            assertEquals(2, players.size)
+            assertEquals(.8f, shadowOf(players.last()).leftVolume, .001f)
+            assertEquals(1, signals.count { it == AudioSignal.IDLE_RESTORED })
+            val now = android.os.SystemClock.elapsedRealtime()
+            audio.update(MissionVolume.transition(task, WakeMachine.progress(task, task.version, now),
+                now, app.engine.currentBoot))
+            main.idleFor(1, TimeUnit.SECONDS)
+            assertEquals(.2f, shadowOf(players.last()).leftVolume, .001f)
+            assertEquals(systemVolume, manager.getStreamVolume(AudioManager.STREAM_ALARM))
+        } finally {
+            audio.stop()
+            scope.cancel()
+        }
+        assertTrue(players.none { runCatching { it.isPlaying }.getOrDefault(false) })
     }
 }

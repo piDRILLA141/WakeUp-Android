@@ -73,7 +73,7 @@ fun GroupSettingsDialog(
                     ToggleRow("Отменять резервные сигналы после подтверждения пробуждения", smart) { smart = it }
                     Text("Если ты уже подтвердил, что проснулся, остальные будильники этой группы в ближайшие 90 минут сегодня не будут звонить.",
                         style = MaterialTheme.typography.bodySmall)
-                    Text("Следующий звонок группы может заменить прежнее задание и проверку. Отложенные вручную сигналы сохраняются.",
+                    Text("Группа может объединять одинаковые обычные проверки. Прогресс, строгие проверки и отложенные звонки сохраняются.",
                         style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = onSkip, enabled = !busy) { Text("Пропустить завтра") }
                     TextButton(onClick = onUndoSkip, enabled = !busy) { Text("Отменить завтрашний пропуск") }

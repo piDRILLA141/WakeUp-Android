@@ -55,13 +55,13 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/build/downloadable-debug-apk' }}
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Download 0.7.4 CI APK for comparison
+      - name: Download 0.8.0 CI APK for comparison
         id: baseline
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: podyom-debug-apk
-          run-id: 48126142879
+          run-id: 48529105892
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/podyom/previous
       - name: Cache Robolectric Android 16 runtime
@@ -99,9 +99,9 @@ jobs:
             echo '::error::The merged APK requests INTERNET.'
             exit 1
           fi
-          cp docs/DAWN_0.7.0.md docs/OPTIMIZATION_0.8.0.md "$RUNNER_TEMP/podyom/signing/"
+          cp docs/DAWN_0.7.0.md docs/OPTIMIZATION_0.8.0.md docs/SMART_WAKEUP_0.9.0.md "$RUNNER_TEMP/podyom/signing/"
           cp "$RUNNER_TEMP/podyom/signing/SIGNING.md" dist/
-          cp docs/DAWN_0.7.0.md docs/OPTIMIZATION_0.8.0.md dist/
+          cp docs/DAWN_0.7.0.md docs/OPTIMIZATION_0.8.0.md docs/SMART_WAKEUP_0.9.0.md dist/
           cd dist
           sha256sum podyom-debug.apk > SHA256SUMS
       - name: Upload installable debug APK
@@ -143,7 +143,7 @@ jobs:
         id: instrumentation
         timeout-minutes: 16
         env:
-          PODYOM_COMPARE_BASELINE: ${{ steps.baseline.outcome == 'success' && github.event.pull_request.base.sha == '07f5aace536a70d224090b2bb46315bd49a1d3ad' && format('{0}/podyom/previous/podyom-debug.apk', runner.temp) || '' }}
+          PODYOM_COMPARE_BASELINE: ${{ steps.baseline.outcome == 'success' && github.event.pull_request.base.sha == '0067f2dd53270ebd1fa33e846f27ea0cbde6c8f7' && format('{0}/podyom/previous/podyom-debug.apk', runner.temp) || '' }}
         run: |
           bash scripts/run-instrumentation.sh 36
       - name: Run Android 11 instrumentation
@@ -164,7 +164,7 @@ jobs:
       - name: Check generated screenshots
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: |
-          for screen in home-small groups-expanded editor-small-large-font editor-options-help mission-settings photo-mission-permission photo-task-fallback melodies ringing ringing-task wake-check-activity settings diagnostics sleep practice statistics first-launch common-media; do
+          for screen in home-small groups-expanded editor-small-large-font editor-adaptive editor-smart editor-options-help mission-settings photo-mission-permission photo-task-fallback melodies ringing ringing-task wake-check-activity settings diagnostics sleep practice statistics first-launch common-media; do
             test -s "app/build/reports/screenshots/$screen.png"
             test -s "app/build/reports/screenshots/$screen-light.png"
           done

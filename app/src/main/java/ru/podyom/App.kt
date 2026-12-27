@@ -31,6 +31,8 @@ class App : Application() {
     val scheduler by lazy { AlarmScheduler(this) }
     val journal by lazy { TechnicalJournal(this) }
     val foregroundScheduleRestored = java.util.concurrent.atomic.AtomicBoolean(false)
+    // A runtime permission sheet pauses the Activity but leaves it visible.
+    val ringingVisible = MutableStateFlow(false)
     val ringingForeground = MutableStateFlow(false)
     val engine by lazy { AlarmEngine(this) }
     val unlocked get() = getSystemService(UserManager::class.java).isUserUnlocked
@@ -50,8 +52,14 @@ class App : Application() {
             override fun onActivityResumed(activity:Activity) {resumed.add(activity);publishForeground()}
             override fun onActivityPaused(activity:Activity) {resumed.remove(activity);publishForeground()}
             override fun onActivityCreated(activity:Activity,savedInstanceState:Bundle?) {}
-            override fun onActivityStarted(activity:Activity) {}
-            override fun onActivityStopped(activity:Activity) {}
+            override fun onActivityStarted(activity: Activity) {
+                if (activity is ru.podyom.ringing.RingingActivity) ringingVisible.value = true
+            }
+            override fun onActivityStopped(activity: Activity) {
+                if (activity is ru.podyom.ringing.RingingActivity && !activity.isChangingConfigurations) {
+                    ringingVisible.value = false
+                }
+            }
             override fun onActivitySaveInstanceState(activity:Activity,state:Bundle) {}
             override fun onActivityDestroyed(activity:Activity) {resumed.remove(activity);publishForeground()}
         })

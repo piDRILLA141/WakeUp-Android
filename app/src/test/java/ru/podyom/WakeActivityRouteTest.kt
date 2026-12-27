@@ -89,7 +89,11 @@ class WakeActivityRouteTest {
             compose.onNodeWithText("Ответ для подтверждения").performTextReplacement(
                 Missions.wakeCheckMath(second.seed + second.cycle + second.checkIndex).answer.toString())
             compose.onNodeWithText("ДА, Я ПРОСНУЛСЯ").performClick()
-            waitForText("Пробуждение подтверждено")
+            compose.waitUntil(8_000) { compose.onAllNodesWithText("Ответ для подтверждения").fetchSemanticsNodes().isEmpty() }
+            waitForText("ДА, Я ПРОСНУЛСЯ")
+            compose.onAllNodesWithText("ДА, Я ПРОСНУЛСЯ").assertCountEquals(1)
+            compose.onAllNodes(isDialog()).assertCountEquals(0)
+            compose.onNodeWithText("Пробуждение подтверждено").assertDoesNotExist()
             val persisted = runBlocking { app.engine.snapshot() }
             assertEquals(RunState.WAKE_CHECK_ACTIVE, persisted.first { it.id == first.id }.state)
             assertFalse(persisted.any { it.id == second.id })
@@ -110,9 +114,8 @@ class WakeActivityRouteTest {
                 plan = first.plan.copy(missions = listOf(MissionSpec(MissionKind.PHOTO, 1))), firedAt = System.currentTimeMillis())
             runBlocking { app.runtime.dao().putRun(ringing.row()) }
             activity.newIntent(firstIntent)
-            waitForText("Открыть повторный звонок")
-            compose.onNodeWithText("Открыть повторный звонок").performClick()
             waitForText("Начать задание")
+            compose.onNodeWithText("Открыть повторный звонок").assertDoesNotExist()
             compose.onNodeWithText("Пробуждение подтверждено").assertDoesNotExist()
             captureThemes(activity.get().window.decorView, "ringing")
             compose.onNodeWithText("Начать задание").performClick()

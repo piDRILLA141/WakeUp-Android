@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
                     AlertDialog(
                         onDismissRequest = vm::markWakeSessionsSeen,
                         title = { Text("Одно задание для одного подъёма") },
-                        text = { Text("Если обычные будильники звонят в пределах 90 минут одного дня, следующий заменит прежнее незавершённое задание. Это можно отключить в настройках.") },
+                        text = { Text("Если обычные будильники звонят в пределах 90 минут одного дня, следующий сможет заменить прежний звонок без прогресса. Это можно отключить в настройках.") },
                         confirmButton = { TextButton(onClick = vm::markWakeSessionsSeen) { Text("Понятно") } },
                     )
                 }

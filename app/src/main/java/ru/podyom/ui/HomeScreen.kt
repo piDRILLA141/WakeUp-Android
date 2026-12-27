@@ -1,6 +1,5 @@
 package ru.podyom.ui
 
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.selection.toggleable
@@ -178,14 +177,16 @@ import java.util.UUID
                     if (diagnostics.isNotEmpty()) item { Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) { Text("Расписание требует внимания: ${diagnostics.first().diagnostic}", Modifier.padding(16.dp)) } }
                     if (!selecting && ringing.size > 1) item {
                         OutlinedButton(onClick = {
-                            confirm = "Завершить текущие звонки (${ringing.size})? Незавершённые задания останутся в истории. Будущие сигналы и проверки сохранятся." to { vm.endCurrentRings(ringing.map { it.id }.toSet()) }
+                            val keys = ringing.map { it.ringKey }.toSet()
+                            confirm = "Завершить текущие звонки (${ringing.size})? Незавершённые задания останутся в истории. Будущие сигналы и проверки сохранятся." to { vm.endCurrentRings(keys) }
                         }) { Text("Завершить текущие звонки") }
                     }
                     if (!selecting && runs.any { !it.terminal && it.state != RunState.SCHEDULED }) {
                         items(runs.filter { !it.terminal && it.state != RunState.SCHEDULED }, key = { "active-${it.id}" }) { run ->
-                            Card(onClick = { context.startActivity(if (run.state == RunState.WAKE_CHECK_ACTIVE) CheckRoute(run.checkKey, run.version, "list").intent(context) else Intent(context, RingingActivity::class.java).putExtra("runId", run.id)) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                            Card(onClick = { context.startActivity(if (run.state == RunState.WAKE_CHECK_ACTIVE) CheckRoute(run.checkKey, run.version, "list").intent(context) else RingingActivity.open(context, run.id)) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
                                     val status = when {
+                                        run.heldCheckMillis != null || (ringing.isNotEmpty() && run.state == RunState.WAKE_CHECK_ACTIVE) -> "Проверка в очереди"
                                         run.sounding && run.id != ringing.firstOrNull()?.id -> "В очереди · не завершён"
                                         run.sounding -> "Текущий звонок"
                                         else -> stateLabel(run.state)
@@ -264,7 +265,25 @@ import java.util.UUID
                     item { var days by rememberSaveable { mutableIntStateOf(7) }; Row { listOf(7,30).forEach { n -> FilterChip(selected = days == n, onClick = { days=n }, label = { Text("$n дней") }, modifier = Modifier.padding(end=8.dp)) } }; val recent = history.filter { it.firedAt >= calendarNow.longValue - days*86400000L && it.firedAt > 0 }; StatsCard(recent); MiniBars((days-1 downTo 0).map { back -> val d = LocalDate.now().minusDays(back.toLong()); recent.count { Instant.ofEpochMilli(it.firedAt).atZone(ZoneId.systemDefault()).toLocalDate() == d }.toFloat() }) }
                     item { ru.podyom.statistics.WakeCalendar(history) }
                     item { Text("История пробуждений", style = MaterialTheme.typography.titleLarge); if (history.none { it.firedAt > 0 || it.terminal }) Text("Здесь появятся завершённые звонки") }
-                    items(history.filter { it.firedAt > 0 || it.state in setOf(RunState.CANCELLED, RunState.MISSED) }.sortedByDescending { it.updatedAt }.take(50), key={it.id}) { r -> Card { Column(Modifier.fillMaxWidth().padding(16.dp)) { Text(date(r.updatedAt)); Text(when (r.disposition) { "superseded" -> "Пропущен — заменён следующим будильником"; "backup" -> "Пропущен автоматически — пробуждение уже подтверждено"; else -> stateLabel(r.state) }); Text("Повторы: ${r.cycle} · Отложено: ${r.snoozes} · Без ответа: ${r.missedChecks}", style = MaterialTheme.typography.bodySmall); if(r.emergency) Text("Аварийное завершение", color = MaterialTheme.colorScheme.tertiary) } } }
+                    items(history.filter { it.firedAt > 0 || it.state in setOf(RunState.CANCELLED, RunState.MISSED) }
+                        .sortedByDescending { it.updatedAt }.take(50), key = { it.id }) { r ->
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                Text(date(r.updatedAt))
+                                Text(when (r.disposition) {
+                                    "superseded" -> "Пропущен — заменён следующим будильником"
+                                    "merged" -> "Проверка объединена с проверкой следующего будильника группы"
+                                    "backup" -> "Пропущен автоматически — пробуждение уже подтверждено"
+                                    "skipped" -> "Сигнал пропущен по вашему выбору"
+                                    else -> stateLabel(r.state)
+                                })
+                                if (r.automaticChecks > 0) Text(automaticWakeText)
+                                Text("Повторы: ${r.cycle} · Отложено: ${r.snoozes} · Без ответа: ${r.missedChecks}",
+                                    style = MaterialTheme.typography.bodySmall)
+                                if (r.emergency) Text("Аварийное завершение", color = MaterialTheme.colorScheme.tertiary)
+                            }
+                        }
+                    }
                 }
                 3 -> {
                     item { Text("Как тебе удобно", style = MaterialTheme.typography.headlineLarge) }
@@ -272,7 +291,7 @@ import java.util.UUID
                     item { Text("Оформление", style = MaterialTheme.typography.titleMedium); listOf("Системная", "Светлая", "Тёмная").forEachIndexed { index, label -> FilterChip(selected = index == (if (settings.systemTheme) 0 else if (settings.light) 1 else 2), onClick = { if (index == 0) vm.systemTheme() else vm.light(index == 1) }, label = { Text(label) }) }; ToggleRow("24-часовой формат", settings.clock24, onChange = vm::clock24) }
                     item {
                         ToggleRow("Не накапливать пропущенные будильники", settings.deduplicate, onChange = vm::deduplicate)
-                        Text("Следующий обычный будильник заменит прежнее незавершённое задание в пределах 90 минут одного дня.", style = MaterialTheme.typography.bodySmall)
+                        Text("В пределах 90 минут одного дня следующий обычный звонок заменит предыдущий, если в задании ещё нет прогресса.", style = MaterialTheme.typography.bodySmall)
                     }
                     item { ru.podyom.permissions.WakeCheckSettings(settings.enhancedCheck,vm::enhanced) }
                     item { ru.podyom.permissions.ScheduleDiagnostics(runs, rows) }
@@ -461,7 +480,12 @@ private fun AlarmCard(
                     color = MaterialTheme.colorScheme.primary)
             }
             if (autoSkipToday) Text("Резервный сигнал на сегодня отменён", color = MaterialTheme.colorScheme.primary)
-            if (next != null) Text("Следующий звонок · ${date(next.eventAt)}", style = MaterialTheme.typography.bodySmall)
+            // The add button floats over the end of this line on compact screens at large font scales.
+            if (next != null) Text(
+                "Следующий звонок · ${date(next.eventAt)}",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(end = if (selecting) 0.dp else 48.dp),
+            )
             else if (skipDates.isNotEmpty() && plan.days.isEmpty()) Text("Единственное срабатывание пропущено", style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text((if (plan.quick) "Обычное подтверждение" else plan.missions.joinToString(" → ") { it.kind.title }) +
@@ -551,3 +575,7 @@ private fun MiniBars(values: List<Float>) {
 
 fun date(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM · HH:mm", java.util.Locale.forLanguageTag("ru")))
 fun stateLabel(s: RunState) = when(s) { RunState.SCHEDULED -> "Запланирован"; RunState.RINGING -> "Пора вставать"; RunState.MISSION_RUNNING -> "Задание выполняется"; RunState.WAITING_WAKE_CHECK -> "Проверка впереди"; RunState.WAKE_CHECK_ACTIVE -> "Ты точно проснулся?"; RunState.RE_RINGING -> "Повторный звонок"; RunState.SNOOZED -> "Отложен"; RunState.COMPLETED -> "Завершён"; RunState.CANCELLED -> "Отменён"; RunState.MISSED -> "Пропущен" }
+
+
+internal const val automaticWakeText =
+    "Первая проверка подтверждена автоматически. Вы выполнили задание следующего связанного будильника."

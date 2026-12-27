@@ -10,18 +10,32 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
 import androidx.core.os.BundleCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import ru.podyom.app
-import ru.podyom.core.RingingPriority
+import ru.podyom.core.RingingTarget
+import ru.podyom.core.RunState
+import ru.podyom.core.ringKey
 import ru.podyom.data.TechnicalEvent
 import ru.podyom.ui.PodyomTheme
 import ru.podyom.ui.SetSystemBarAppearance
 import ru.podyom.wakecheck.CheckRoute
 
 class RingingActivity : ComponentActivity() {
-    private val vm by viewModels<RingingViewModel>()
+    companion object {
+        fun open(context: Context, runId: String): Intent = Intent(context, RingingActivity::class.java)
+            .putExtra("runId", runId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+
+    private val vm by viewModels<RingingViewModel> { ViewModelProvider.AndroidViewModelFactory(application) }
     private var request by mutableStateOf(Intent())
     private var unlocked by mutableStateOf(false)
     private var wakeRoute: CheckRoute? = null
@@ -40,22 +54,51 @@ class RingingActivity : ComponentActivity() {
         receive(restored ?: intent, opened = savedInstanceState == null)
         wakeRoute?.let { vm.recordRoute(it, TechnicalEvent.WAKE_ACTIVITY_CREATED) }
         setContent {
-            val route = CheckRoute.from(request)
             val id = request.getStringExtra("runId").orEmpty()
-            val loaded = key(id) {
-                val runs = remember(id) { vm.observeRuns(id) }
-                runs.collectAsStateWithLifecycle(initialValue = null).value
+            val requested = RingingTarget(id, CheckRoute.from(request)?.key)
+            // Keep the live snapshot through new intents. A stale notification must not
+            // unmount an in-progress mission while Room switches the history row.
+            val query = remember(id) { vm.observeRuns(id).map { id to it } }
+            val snapshot by query.collectAsStateWithLifecycle(initialValue = null)
+            val loaded = snapshot?.second
+            val runs = loaded.orEmpty()
+            var now by remember(loaded) { mutableLongStateOf(System.currentTimeMillis()) }
+            val presentationTime = maxOf(now, System.currentTimeMillis())
+            val target = requested.resolve(runs, presentationTime)
+            val current = runs.firstOrNull { it.id == target.runId }
+            val deadline = current?.takeIf { it.state == RunState.WAKE_CHECK_ACTIVE }?.deadline
+            LaunchedEffect(loaded, deadline) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    now = System.currentTimeMillis()
+                    while (deadline != null && now < deadline) {
+                        delay(deadline - now)
+                        now = System.currentTimeMillis()
+                    }
+                }
             }
-            val active = if (request.getBooleanExtra("followRinging", false))
-                RingingPriority.next(loaded.orEmpty())?.id ?: id else id
+            // Follow the selected occurrence through its own waiting/result states and
+            // recreation, even if Android never launched a second full-screen intent.
+            if (target != requested && snapshot?.first == id && current != null) {
+                SideEffect {
+                    val next = target.check?.let { CheckRoute(it, current.version, "active").intent(this) }
+                        ?: open(this, target.runId)
+                    receive(next, opened = false)
+                }
+            }
             val settings = if (unlocked) app.settings.flow.collectAsStateWithLifecycle(initialValue = null).value else null
             val light = if (settings == null || settings.systemTheme) !androidx.compose.foundation.isSystemInDarkTheme() else settings.light
             SetSystemBarAppearance(window, light)
             PodyomTheme(light) {
-                key(route?.key, active) {
-                    RingingScreen(active, vm, loaded, unlocked, ::updateUnlockState, onClose = { finish() }, route = route, clock24 = settings?.clock24 ?: true,
-                        openRing = { nextId -> receive(Intent().putExtra("runId", nextId), opened = false) })
+                val missions = rememberSaveableStateHolder()
+                val episode = current?.takeIf { it.state == RunState.MISSION_RUNNING }?.ringKey
+                val screen = @Composable {
+                    key(target, current?.ringKey) {
+                        RingingScreen(target, vm, loaded, unlocked, ::updateUnlockState, onClose = { finish() },
+                            now = presentationTime, clock24 = settings?.clock24 ?: true)
+                    }
                 }
+                if (episode == null) screen()
+                else missions.SaveableStateProvider(episode.toString(), screen)
             }
         }
     }
@@ -99,7 +142,8 @@ class RingingActivity : ComponentActivity() {
     private fun updateUnlockState() { unlocked = app.unlocked }
 
     private fun receive(intent: Intent, opened: Boolean) {
-        setIntent(intent)
+        // Keep the launch intent's identity stable for Android and lifecycle observers.
+        // The current route is separate and is restored from ringingRequest.
         request = intent
         wakeRoute = CheckRoute.from(intent)
         wakeRoute?.takeIf { opened && it.source == "notification" }
