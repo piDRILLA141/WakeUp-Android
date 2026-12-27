@@ -89,7 +89,7 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
         }
     }
     fun partial(run: AlarmRun, profile: PrivateAlarm?, value: String) {
-        if (!run.plan.duckDuringMission || !run.plan.restoreVolumeOnIdle) return
+        if (run.hasPartialProgress && (!run.plan.duckDuringMission || !run.plan.restoreVolumeOnIdle)) return
         val length = Missions.correctPrefix(run.mission, Missions.challengeSeed(run), profile, value)
         if (length > (run.duck?.bestPrefix ?: 0)) action(run.id) { app.engine.recordPrefix(run, length) }
     }

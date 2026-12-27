@@ -58,4 +58,21 @@ class CheckQueueTest {
         }
         assertFalse(WakeSessions.replaces(a, b.copy(plan = b.plan.copy(wakeCheck = false)), ZoneOffset.UTC, true))
     }
+
+    @Test fun rollingClockBackDoesNotPutANewerRingBehindTheOldOne() {
+        val old = b.copy(bootCount = 1, ringingSince = 600_000, ringDeadlineElapsed = 4_200_000)
+        val later = old.copy(id = "later", ringingSince = 120_000, ringDeadlineElapsed = 4_260_000)
+        assertEquals(later, RingingPriority.next(listOf(old, later)))
+        assertEquals(old, RingingPriority.next(listOf(old, later.copy(bootCount = 2))))
+        assertFalse(WakeSessions.replaces(a, b.copy(snoozes = 1), ZoneOffset.UTC, true))
+    }
+
+    @Test fun turningOffDuckingCannotDiscardAnEarnedPrefix() {
+        val text = a.copy(state = RunState.MISSION_RUNNING,
+            plan = a.plan.copy(duckDuringMission = false, missions = listOf(MissionSpec(MissionKind.TEXT))))
+        val partial = MissionVolume.prefix(text, 3, 10_000, 1)
+        assertTrue(partial.hasPartialProgress)
+        assertNull(partial.duck)
+        assertFalse(WakeSessions.replaces(partial, b, ZoneOffset.UTC, true))
+    }
 }

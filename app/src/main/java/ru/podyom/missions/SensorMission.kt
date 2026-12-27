@@ -43,16 +43,28 @@ import ru.podyom.core.*
                 }
             }
         }
-        fun register() { if(sensor!=null && (kind!=MissionKind.STEPS || permission)) { steps = StepCounter()
+        fun register() {
+            if (sensor == null || (kind == MissionKind.STEPS && !permission)) return
+            steps = StepCounter()
             // Reject queued events from the previous registration and let alarm vibration settle.
             started = android.os.SystemClock.elapsedRealtimeNanos() +
                 if (kind == MissionKind.SHAKE) 350_000_000L else 0L
-            registered=try {manager.registerListener(listener,sensor,SensorManager.SENSOR_DELAY_GAME)} catch (_:SecurityException) {false} } }
-        val observer=LifecycleEventObserver {_,event -> if(event==Lifecycle.Event.ON_RESUME) register() else if(event==Lifecycle.Event.ON_PAUSE) {
+            registered = try {
+                manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+            } catch (_: SecurityException) { false }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) register()
+            else if (event == Lifecycle.Event.ON_PAUSE) {
+                started = Long.MAX_VALUE
+                manager.unregisterListener(listener)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
             started = Long.MAX_VALUE
             manager.unregisterListener(listener)
-        }}
-        owner.lifecycle.addObserver(observer)
-        onDispose {manager.unregisterListener(listener);owner.lifecycle.removeObserver(observer)}
+            owner.lifecycle.removeObserver(observer)
+        }
     }
 }

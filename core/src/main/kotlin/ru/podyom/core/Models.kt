@@ -113,6 +113,7 @@ data class AlarmGroup(val id: String, val enabled: Boolean = true, val cancelBac
     val disposition: String? = null,
     val cancelledBackups: Int = 0,
     val duck: MissionDuck? = null,
+    val hasPartialProgress: Boolean = false,
     val heldCheckMillis: Long? = null,
     val checkResumed: Boolean = false,
     val missionSpan: MissionSpan? = null,

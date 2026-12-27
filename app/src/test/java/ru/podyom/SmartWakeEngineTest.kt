@@ -85,6 +85,25 @@ class SmartWakeEngineTest {
         assertEquals(RunState.RE_RINGING, stored(check.id).state)
     }
 
+    @Test fun removingTheGroupThatOwnsTheLastRingReleasesAnUnrelatedHeldCheck() = runBlocking {
+        val group = engine.createGroup("Утро")
+        val pending = AlarmRun("old", AlarmPlan("old", independent = true), now - 600_000,
+            state = RunState.WAITING_WAKE_CHECK, firedAt = now - 600_000, eventAt = now + 10_000)
+        app.runtime.dao().putRun(pending.row())
+        engine.save(AlarmPlan("new", groupId = group.id), PrivateAlarm(), now + 10_000)
+        val ring = engine.snapshot().single { it.state == RunState.SCHEDULED }
+        advance(10_000)
+        engine.event(ring.id, ring.version)
+        assertEquals(100_000L, stored(pending.id).heldCheckMillis)
+        advance(180_000)
+        engine.removeGroup(group.id, deleteAlarms = true)
+        val visible = stored(pending.id)
+        assertNull(visible.heldCheckMillis)
+        assertEquals(now + 100_000, visible.deadline)
+        assertEquals(visible, nextActiveCheck(engine.snapshot(), now))
+        assertEquals(1, shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.size)
+    }
+
     private suspend fun finish(id: String) {
         engine.update(id, WakeMachine::startMission)
         repeat(3) {

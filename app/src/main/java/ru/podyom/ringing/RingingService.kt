@@ -188,6 +188,7 @@ class RingingService : Service() {
         if (current != selected) {
             activeRing = null
             app.setAlarmAudioActive(false)
+            scope.launch { commands.withLock { refresh() } }
             return
         }
         app.journal.report(TechnicalEvent.RING_PRIORITY_CHANGED, selected.id, selected.version)

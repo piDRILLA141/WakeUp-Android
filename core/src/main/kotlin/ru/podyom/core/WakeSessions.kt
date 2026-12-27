@@ -17,10 +17,11 @@ object WakeSessions {
             older.id == newer.id ||
             older.plan.quick || newer.plan.quick || older.plan.independent || newer.plan.independent ||
             older.plan.groupId != newer.plan.groupId || older.snoozes > 0 || older.state == RunState.SNOOZED ||
+            newer.snoozes > 0 || newer.cycle > 0 || newer.state == RunState.SNOOZED ||
             !inWindow(older.scheduledAt, newer.scheduledAt, zone)) return false
         // An already earned step, prefix or stage is never discarded on handoff.
         if (older.cycle > 0 || older.progress > 0 || older.missionIndex > 0 ||
-            (older.duck?.bestPrefix ?: 0) > 0 || older.plan.checkMode != WakeCheckMode.NORMAL) return false
+            older.hasPartialProgress || (older.duck?.bestPrefix ?: 0) > 0 || older.plan.checkMode != WakeCheckMode.NORMAL) return false
         if (older.state in setOf(RunState.WAITING_WAKE_CHECK, RunState.WAKE_CHECK_ACTIVE)) {
             // Only a genuinely equivalent ordinary group check may be consolidated.
             return older.plan.groupId != null && newer.plan.wakeCheck && newer.plan.checkMode == WakeCheckMode.NORMAL &&

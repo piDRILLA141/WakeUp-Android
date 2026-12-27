@@ -254,12 +254,11 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         if (deleteAlarms) {
             val before = runs()
             val ids = plans.mapTo(mutableSetOf()) { it.id }
-            db.withTransaction {
+            commitThenReconcile(before) {
                 before.filter { it.plan.id in ids }.forEach { put(it, WakeMachine.cancel(it, now())) }
                 ids.forEach { dao.deleteAlarm(it) }
                 dao.deleteGroup(id)
             }
-            reconcile(before)
             if (plans.any { it.missions.any { mission -> mission.kind == MissionKind.PHOTO } }) prunePhotos()
         } else {
             changeMembership(plans, null) { dao.deleteGroup(id) }

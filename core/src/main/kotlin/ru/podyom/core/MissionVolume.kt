@@ -67,9 +67,10 @@ object MissionVolume {
 
     /** Numeric metadata changes do not consume the version of the challenge being answered. */
     fun prefix(r: AlarmRun, length: Int, now: Long, boot: Int): AlarmRun {
-        if (!adaptive(r) || r.mission.kind !in setOf(MissionKind.TEXT, MissionKind.MEMORY) ||
+        if (r.state != RunState.MISSION_RUNNING || r.mission.kind !in setOf(MissionKind.TEXT, MissionKind.MEMORY) ||
             length <= (r.duck?.bestPrefix ?: 0)) return r
-        return r.copy(duck = MissionDuck(r.ringKey, r.missionIndex, boot, now, 10_000L,
+        if (!adaptive(r)) return if (r.hasPartialProgress) r else r.copy(hasPartialProgress = true)
+        return r.copy(hasPartialProgress = true, duck = MissionDuck(r.ringKey, r.missionIndex, boot, now, 10_000L,
             from = factor(r, now, boot), bestPrefix = length))
     }
 
