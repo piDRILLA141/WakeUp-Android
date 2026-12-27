@@ -73,10 +73,10 @@ object AlarmNotifications {
             .apply { if (run != null) { val open = activity(context, run.id); setContentIntent(open); setFullScreenIntent(open, true) } }.build()
     fun refreshChecks(context: Context, runs: List<AlarmRun>, internalHostVisible: Boolean = false) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        val ringing = runs.any { it.sounding }
+        val currentCheck = nextActiveCheck(runs, System.currentTimeMillis())
         runs.forEach { r ->
             val active = r.state == RunState.WAKE_CHECK_ACTIVE
-            if ((active && (ringing || r.deadline <= System.currentTimeMillis())) ||
+            if ((active && currentCheck?.id != r.id) ||
                 r.state !in setOf(RunState.WAITING_WAKE_CHECK, RunState.WAKE_CHECK_ACTIVE, RunState.SNOOZED)) {
                 manager.cancel(r.id, 42); manager.cancel(r.id,43); return@forEach
             }
@@ -96,7 +96,7 @@ object AlarmNotifications {
                 }
                 val confirm=if(r.plan.strictCheck) wakeActivity(context, r) else PendingIntent.getBroadcast(context,0,
                     Intent(context,AlarmReceiver::class.java).setAction("ru.podyom.CONFIRM_WAKE")
-                        .setData("podyom://confirm/${r.id}/${r.cycle}/${r.checkIndex}".toUri()).putExtra("runId",r.id).putExtra("version",r.version)
+                        .setData("podyom://confirm/${r.id}/${r.cycle}/${r.checkIndex}/${r.version}".toUri()).putExtra("runId",r.id).putExtra("version",r.version)
                         .putExtra("checkCycle", r.cycle).putExtra("checkIndex", r.checkIndex),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 builder.addAction(0,if(r.plan.strictCheck) "Выполнить проверку" else "ДА, Я ПРОСНУЛСЯ",confirm)

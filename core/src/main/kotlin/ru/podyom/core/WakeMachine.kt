@@ -17,7 +17,7 @@ object WakeMachine {
         }.changed(now)
     }
     private fun rerun(r: AlarmRun, at: Long) = r.copy(state = RunState.RE_RINGING, ringingSince = at, cycle = r.cycle + 1,
-        missedChecks = r.missedChecks + 1, missionIndex = 0, progress = 0, fallbackMath = false, deadline = 0)
+        missedChecks = r.missedChecks + 1, missionIndex = 0, progress = 0, fallbackMath = false, deadline = 0, checkResumed = false)
     fun startMission(r: AlarmRun, now: Long): AlarmRun =
         if (!r.plan.quick && r.state in setOf(RunState.RINGING, RunState.RE_RINGING)) r.copy(state = RunState.MISSION_RUNNING).changed(now) else r
     fun fallback(r: AlarmRun, now: Long): AlarmRun =
@@ -33,7 +33,7 @@ object WakeMachine {
     fun confirm(r: AlarmRun, now: Long, strictPassed: Boolean): AlarmRun {
         if (r.state != RunState.WAKE_CHECK_ACTIVE || now >= r.deadline || (r.plan.strictCheck && !strictPassed)) return r
         return if (r.checkIndex + 1 < r.plan.checkCount) r.copy(state = RunState.WAITING_WAKE_CHECK,
-            checkIndex = r.checkIndex + 1, deadline = 0, eventAt = now + r.plan.laterCheckSeconds * 1000L).changed(now)
+            checkIndex = r.checkIndex + 1, deadline = 0, checkResumed = false, eventAt = now + r.plan.laterCheckSeconds * 1000L).changed(now)
         else r.copy(state = RunState.COMPLETED, deadline = 0).changed(now)
     }
     fun dismissQuick(r: AlarmRun, now: Long): AlarmRun =

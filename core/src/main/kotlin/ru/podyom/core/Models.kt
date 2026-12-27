@@ -112,9 +112,11 @@ data class AlarmGroup(val id: String, val enabled: Boolean = true, val cancelBac
     val disposition: String? = null,
     val cancelledBackups: Int = 0,
     val duck: MissionDuck? = null,
+    val heldCheckMillis: Long? = null,
+    val checkResumed: Boolean = false,
 ) {
     val terminal get() = state == RunState.COMPLETED || state == RunState.CANCELLED || state == RunState.MISSED
     val sounding get() = state in setOf(RunState.RINGING, RunState.MISSION_RUNNING, RunState.RE_RINGING)
-    val needsEvent get() = state in setOf(RunState.SCHEDULED, RunState.SNOOZED, RunState.WAITING_WAKE_CHECK, RunState.WAKE_CHECK_ACTIVE)
+    val needsEvent get() = heldCheckMillis == null && state in setOf(RunState.SCHEDULED, RunState.SNOOZED, RunState.WAITING_WAKE_CHECK, RunState.WAKE_CHECK_ACTIVE)
     val mission get() = if (fallbackMath) MissionSpec(count = 3) else plan.missions[missionIndex.coerceAtMost(plan.missions.lastIndex)]
 }

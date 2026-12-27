@@ -186,6 +186,7 @@ import java.util.UUID
                             Card(onClick = { context.startActivity(if (run.state == RunState.WAKE_CHECK_ACTIVE) CheckRoute(run.checkKey, run.version, "list").intent(context) else RingingActivity.open(context, run.id)) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
                                     val status = when {
+                                        run.heldCheckMillis != null || (ringing.isNotEmpty() && run.state == RunState.WAKE_CHECK_ACTIVE) -> "Проверка в очереди"
                                         run.sounding && run.id != ringing.firstOrNull()?.id -> "В очереди · не завершён"
                                         run.sounding -> "Текущий звонок"
                                         else -> stateLabel(run.state)
