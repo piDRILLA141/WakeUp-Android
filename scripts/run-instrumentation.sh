@@ -76,57 +76,6 @@ if [[ -d "$output" ]]; then
   mkdir -p "$dawn"
   find "$output" -path '*/dawn-visual/*.png' -type f -exec cp -t "$dawn" {} +
 fi
-# Review only the synthetic Dawn fixtures for PR 10. Keep the original PNGs in CI.
-if [[ "${GITHUB_EVENT_NAME:-}" == pull_request && -n "${dawn:-}" && "$api_level" != 37 ]]; then
-  cat > "$RUNNER_TEMP/DawnSheet.java" <<'JAVA'
-import java.awt.*;
-import java.awt.image.BufferedImage;
-import java.io.*;
-import java.util.Base64;
-import javax.imageio.ImageIO;
-
-class DawnSheet {
-    static void sheet(String tag, String dir, String light, String dark, String... names) throws Exception {
-        int w = 320, h = 720;
-        BufferedImage page = new BufferedImage((w+4)*names.length, (h+4)*2, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = page.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-        int row = 0;
-        for (String suffix : new String[]{light, dark}) {
-            int col = 0;
-            for (String name : names) {
-                File png = new File(dir, name + suffix + ".png");
-                if (png.isFile()) {
-                    BufferedImage pic = ImageIO.read(png);
-                    int sh = Math.min(h, w*pic.getHeight()/pic.getWidth());
-                    g.drawImage(pic, (w+4)*col, (h+4)*row+(h-sh)/2, w, sh, null);
-                } else System.out.println("Missing image " + name);
-                col++;
-            }
-            row++;
-        }
-        g.dispose();
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        ImageIO.write(page, "jpeg", bytes);
-        String jpeg = Base64.getEncoder().encodeToString(bytes.toByteArray());
-        System.out.println("::group::Dawn QA " + tag);
-        for (int i = 0; i < jpeg.length(); i += 3072) {
-            System.out.println("DAWN_" + tag + " " + jpeg.substring(i, Math.min(i + 3072, jpeg.length())));
-        }
-        System.out.println("::endgroup::");
-    }
-    public static void main(String[] args) throws Exception {
-        sheet(args[0]+"_layout", args[1], "-light", "-dark", "home", "ringing", "wake-check");
-        sheet(args[0]+"_video", args[1], "-light", "-dark", "ringing-gestures-fit", "ringing-gestures-fill",
-            "ringing-three-buttons-fit", "ringing-three-buttons-fill");
-        if (args[0].equals("36")) {
-            sheet("settings", "app/build/reports/screenshots", "-light", "", "editor-adaptive", "editor-smart", "ringing-task");
-        }
-    }
-}
-JAVA
-  java -Djava.awt.headless=true "$RUNNER_TEMP/DawnSheet.java" "$api_level" "$dawn"
-fi
 if [[ "$gradle_status" == 0 ]]; then
   for screen in home ringing wake-check; do
     for theme in light dark; do
