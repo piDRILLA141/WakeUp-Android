@@ -295,11 +295,13 @@ class DawnScreenVisualTest {
             }
             val button = compose.onNodeWithText("Начать задание")
             waitFor(button)
-            val geom = geometry(scenario, light)
-            val panel = waitFor(compose.onNodeWithTag("alarm-panel"))
-            assertPanelInsets(panel, geom, balanced = true, minSpare = 40f)
             val theme = if (light) "light" else "dark"
             screenshot("ringing-$mode-$scale-$theme") { bitmap ->
+                // The system can finish the navigation-mode change during screenshot's idle wait.
+                // Measure the actual frame instead of sampling with the previous bar's insets.
+                val geom = geometry(scenario, light)
+                val panel = waitFor(compose.onNodeWithTag("alarm-panel"))
+                assertPanelInsets(panel, geom, balanced = true, minSpare = 40f)
                 fun red(x: Int, y: Int) = closeColor(bitmap.getPixel(x, y), Color.RED, tolerance = 20)
                 val side = geom.x(panel.left / 2)
                 val videoVisible = red(side, (geom.safeTop + geom.safeBottom) / 2)
