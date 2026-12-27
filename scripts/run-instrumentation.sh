@@ -14,10 +14,20 @@ avd="podyom-api${api_level}"
 sdkmanager emulator "$image"
 export ANDROID_AVD_HOME="$RUNNER_TEMP/podyom-avd"
 mkdir -p "$ANDROID_AVD_HOME"
-printf 'no\n' | avdmanager create avd --name "$avd" --package "$image" --path "$ANDROID_AVD_HOME/${avd}.avd" --force
+hardware=()
+options=()
+adb_timeout=150
+if [[ "$api_level" == 37 ]]; then
+  # The default 320x640 AVD for 37.0 did not bring up adbd on the CI runner.
+  hardware=(--device pixel_6)
+  options=(-cores 2 -memory 3072 -show-kernel)
+  adb_timeout=300
+fi
+adb start-server
+printf 'no\n' | avdmanager create avd "${hardware[@]}" --name "$avd" --package "$image" --path "$ANDROID_AVD_HOME/${avd}.avd" --force
 "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx "$avd"
 "$ANDROID_HOME/emulator/emulator" -accel-check
-"$ANDROID_HOME/emulator/emulator" -avd "$avd" -no-window -no-audio -no-snapshot \
+"$ANDROID_HOME/emulator/emulator" -avd "$avd" "${options[@]}" -no-window -no-audio -no-snapshot \
   -gpu software -feature -Vulkan -no-boot-anim > "$RUNNER_TEMP/podyom-emulator-$api_level.log" 2>&1 &
 emulator_pid=$!
 cleanup() {
@@ -26,8 +36,11 @@ cleanup() {
   adb -s emulator-5554 emu kill || kill "$emulator_pid" || true
 }
 trap cleanup EXIT
-timeout 150s bash -c 'until adb get-state 2>/dev/null | grep -qx device; do kill -0 "$1" || exit 1; sleep 2; done' _ "$emulator_pid"
+timeout "${adb_timeout}s" bash -c 'until adb get-state 2>/dev/null | grep -qx device; do kill -0 "$1" || exit 1; sleep 2; done' _ "$emulator_pid"
+echo "ADB connected"
 timeout 210s bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+echo "Device booted"
+test "$(adb shell getprop ro.build.version.sdk | tr -d "\r")" = "$api_level"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put secure show_ime_with_hard_keyboard 1

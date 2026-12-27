@@ -12,6 +12,9 @@ for kind in main trial; do
   if grep -Fq android.permission.INTERNET "$dest/$kind-manifest.txt"; then exit 1; fi
   "$tools/apksigner" verify --verbose --print-certs "$apk" > "$dest/$kind-signature.txt"
   grep -F 'CN=Android Debug' "$dest/$kind-signature.txt"
+  grep -F 'certificate SHA-256 digest:' "$dest/$kind-signature.txt"
+  grep -E "^(sdkVersion|targetSdkVersion|native-code):" "$dest/$kind.txt"
+  wc -c "$apk"
 done
 grep -F "package: name='ru.podyom' versionCode='13' versionName='0.9.0'" "$dest/main.txt"
 grep -F "package: name='ru.podyom.trial' versionCode='13' versionName='0.9.0-trial'" "$dest/trial.txt"
@@ -28,4 +31,4 @@ if shared:
     raise SystemExit(f'Shared provider authorities: {shared}')
 PY
 cp "$trial" "$dest/Podyom-0.9.0-trial.apk"
-(cd "$dest" && sha256sum Podyom-0.9.0-trial.apk | tee SHA256SUMS && wc -c Podyom-0.9.0-trial.apk)
+(cd "$dest" && sha256sum Podyom-0.9.0-trial.apk | tee SHA256SUMS && sha256sum --check SHA256SUMS && wc -c Podyom-0.9.0-trial.apk)
