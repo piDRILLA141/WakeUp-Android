@@ -49,6 +49,7 @@ import kotlinx.serialization.Serializable
     val groupSkipDays: Map<Long, String> = emptyMap(),
     val independent: Boolean = false,
     val groupId: String? = null,
+    val restoreVolumeOnIdle: Boolean = true,
 ) {
     fun validate() {
         require(id.isNotBlank() && privateKey.isNotBlank())
@@ -110,6 +111,7 @@ data class AlarmGroup(val id: String, val enabled: Boolean = true, val cancelBac
     val ringDeadlineElapsed: Long? = null,
     val disposition: String? = null,
     val cancelledBackups: Int = 0,
+    val duck: MissionDuck? = null,
 ) {
     val terminal get() = state == RunState.COMPLETED || state == RunState.CANCELLED || state == RunState.MISSED
     val sounding get() = state in setOf(RunState.RINGING, RunState.MISSION_RUNNING, RunState.RE_RINGING)

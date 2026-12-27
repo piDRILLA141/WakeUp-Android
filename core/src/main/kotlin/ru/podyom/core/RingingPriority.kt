@@ -1,7 +1,7 @@
 package ru.podyom.core
 
 /** One playback episode. Mission progress and clock rebasing must not restart it. */
-data class RingKey(val runId: String, val cycle: Int, val snoozes: Int)
+@kotlinx.serialization.Serializable data class RingKey(val runId: String, val cycle: Int, val snoozes: Int)
 val AlarmRun.ringKey: RingKey get() = RingKey(id, cycle, snoozes)
 
 /** Reconstructs playback order using persisted occurrence times, independent of UI and process. */

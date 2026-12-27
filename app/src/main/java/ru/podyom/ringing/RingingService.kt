@@ -12,6 +12,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,7 +41,12 @@ class RingingService : Service() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            scope.launch { commands.withLock { refresh() } }
+            scope.launch {
+                commands.withLock {
+                    if (intent.action == Intent.ACTION_SCREEN_OFF) app.engine.leaveMissions()
+                    refresh()
+                }
+            }
         }
     }
 
@@ -66,6 +72,11 @@ class RingingService : Service() {
             }
         }
         overlay = WakeCheckOverlay(this, scope)
+        scope.launch {
+            app.ringingVisible.drop(1).collect { visible ->
+                if (!visible) commands.withLock { app.engine.leaveMissions() }
+            }
+        }
         ContextCompat.registerReceiver(this, screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -172,6 +183,13 @@ class RingingService : Service() {
         val profile = try { app.engine.profile(selected.plan.privateKey) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null }
+        // Profile lookup can suspend while a dismissal or another alarm commits.
+        val current = RingingPriority.next(app.engine.snapshot())
+        if (current != selected) {
+            activeRing = null
+            app.setAlarmAudioActive(false)
+            return
+        }
         app.journal.report(TechnicalEvent.RING_PRIORITY_CHANGED, selected.id, selected.version)
         val ringingAge = WakeMachine.RING_LIMIT_MILLIS - (app.engine.ringExpiresElapsed(selected) - SystemClock.elapsedRealtime())
         audio.start(selected, profile, ringingAge)

@@ -20,7 +20,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
     private val db get() = app.runtime
     private val dao get() = db.dao()
     private fun now() = clock()
-    private val currentBoot by lazy {
+    internal val currentBoot by lazy {
         android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0)
     }
     private suspend fun runs() = dao.liveRuns().map { it.model() }
@@ -36,7 +36,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
                 ?.ringDeadlineElapsed ?: ringExpiresElapsed(next)
             anchored.copy(ringDeadlineElapsed = deadline, bootCount = currentBoot)
         } else anchored.copy(ringDeadlineElapsed = null)
-        dao.putRun(stored.row())
+        dao.putRun(MissionVolume.transition(previous, stored, elapsed(), currentBoot).row())
         if (previous?.state != next.state || reason != next.state.name) {
             dao.event(EventRow(runId = next.id, at = now(), type = reason))
             val event = when (next.state) {
@@ -68,6 +68,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         val event = when (signal) {
             AudioSignal.PLAYBACK_STARTED -> TechnicalEvent.AUDIO_STARTED
             AudioSignal.ESCALATED -> TechnicalEvent.AUDIO_ESCALATED
+            AudioSignal.IDLE_RESTORED -> TechnicalEvent.VOLUME_RESTORED
             AudioSignal.USING_FALLBACK, AudioSignal.RECOVERY_RETRY -> TechnicalEvent.AUDIO_RECOVERY
             AudioSignal.FOCUS_PAUSED, AudioSignal.FOCUS_LOST, AudioSignal.FOCUS_DELAYED, AudioSignal.CALL_PAUSED -> TechnicalEvent.AUDIO_FOCUS_LOST
             AudioSignal.FOCUS_GAINED -> TechnicalEvent.AUDIO_FOCUS_REGAINED
@@ -634,6 +635,25 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         val changed = operation(run, now())
         if (changed == run) return@withLock
         completeTransition(before, run, changed, finalWakeCheck = false)
+    }
+
+    /** Partial progress is metadata, so typing cannot invalidate an answer already in flight. */
+    suspend fun recordPrefix(origin: AlarmRun, length: Int) = mutex.withLock {
+        val row = dao.run(origin.id) ?: return@withLock
+        val current = row.model()
+        if (current.version != origin.version || current.ringKey != origin.ringKey) return@withLock
+        val updated = MissionVolume.prefix(current, length, elapsed(), currentBoot)
+        if (updated != current) dao.putRun(updated.row())
+    }
+
+    suspend fun leaveMissions() = mutex.withLock {
+        val at = elapsed()
+        db.withTransaction {
+            for (r in runs()) {
+                val next = MissionVolume.leave(r, at, currentBoot)
+                if (next != r) dao.putRun(next.row())
+            }
+        }
     }
 
     suspend fun cancelledBackups(runId: String): Int = dao.run(runId)?.model()?.cancelledBackups ?: 0
