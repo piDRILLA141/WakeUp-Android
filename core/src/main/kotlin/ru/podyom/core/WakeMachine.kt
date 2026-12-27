@@ -62,7 +62,7 @@ object WakeMachine {
         if (run.sounding && now >= ringExpiresAt(run)) run.copy(state = RunState.MISSED).changed(now) else run
 
     fun supersede(run: AlarmRun, now: Long): AlarmRun =
-        run.copy(state = RunState.MISSED, deadline = 0, disposition = "superseded").changed(now)
+        run.copy(state = RunState.MISSED, deadline = 0, disposition = if (CheckQueue.isCheck(run)) "merged" else "superseded").changed(now)
 
     fun cancel(r: AlarmRun, now: Long, emergency: Boolean = false): AlarmRun =
         if (r.terminal) r else r.copy(state = RunState.CANCELLED, emergency = emergency, deadline = 0).changed(now)

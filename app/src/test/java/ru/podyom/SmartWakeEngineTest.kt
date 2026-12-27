@@ -84,4 +84,90 @@ class SmartWakeEngineTest {
         assertEquals(1, stored(check.id).missedChecks)
         assertEquals(RunState.RE_RINGING, stored(check.id).state)
     }
+
+    private suspend fun finish(id: String) {
+        engine.update(id, WakeMachine::startMission)
+        repeat(3) {
+            advance(2_000)
+            engine.update(id) { r, t -> WakeMachine.progress(r, r.version, t) }
+        }
+    }
+
+    @Test fun smartProofSurvivesProcessRestartUntilTheScheduledCheckAndDoesNotConfirmTheNextOne() = runBlocking {
+        val group = engine.createGroup("Утро")
+        val plan = AlarmPlan("first", groupId = group.id, checkCount = 2, smartCheck = true)
+        engine.save(plan, PrivateAlarm(), now + 1_000)
+        engine.save(AlarmPlan("second", groupId = group.id), PrivateAlarm(), now + 91_000)
+        val (first, second) = engine.snapshot().sortedBy { it.scheduledAt }
+        advance(1_000)
+        engine.event(first.id, 0)
+        finish(first.id)
+        val armed = stored(first.id)
+        advance(84_000)
+        engine.event(second.id, 0)
+        assertNull(stored(first.id).proof)
+        finish(second.id)
+        val withProof = stored(first.id)
+        assertEquals(second.id, withProof.proof?.source)
+        assertEquals(armed.eventAt, withProof.eventAt)
+        assertEquals(0, withProof.automaticChecks)
+        val fresh = coordinator()
+        fresh.restore(recoverSound = false)
+        advance(armed.eventAt - now)
+        repeat(2) { fresh.event(armed.id, armed.version) }
+        val followUp = stored(first.id)
+        assertEquals(1, followUp.automaticChecks)
+        assertEquals(1, followUp.checkIndex)
+        assertNull(followUp.proof)
+        assertEquals(RunState.WAITING_WAKE_CHECK, followUp.state)
+        assertEquals(RunState.WAITING_WAKE_CHECK, stored(second.id).state)
+        assertEquals(0, Statistics.streak(listOf(followUp), java.time.LocalDate.now(), ZoneOffset.UTC))
+    }
+
+    @Test fun activeSmartCheckIsConfirmedOnlyByFinishingTheLaterSequence() = runBlocking {
+        engine.save(AlarmPlan("a", smartCheck = true, wakeDelaySeconds = 60), PrivateAlarm(), now + 1_000)
+        engine.save(AlarmPlan("b", wakeCheck = false), PrivateAlarm(), now + 90_000)
+        val (a, b) = engine.snapshot().sortedBy { it.scheduledAt }
+        advance(1_000)
+        engine.event(a.id, 0)
+        finish(a.id)
+        advance(60_000)
+        engine.event(a.id, stored(a.id).version)
+        advance(23_000)
+        engine.event(b.id, 0)
+        assertEquals(RunState.WAKE_CHECK_ACTIVE, stored(a.id).state)
+        finish(b.id)
+        assertEquals(RunState.COMPLETED, stored(a.id).state)
+        assertEquals(1, stored(a.id).automaticChecks)
+        assertTrue(engine.snapshot().isEmpty())
+        assertNull(app.scheduler.nextSystemAlarm())
+    }
+
+    @Test fun activityExitAndRestorationDoNotResetThePrefixOrChangeTheAnswerVersion() = runBlocking {
+        val spec = MissionSpec(MissionKind.TEXT, count = 2)
+        engine.save(AlarmPlan("text", missions = listOf(spec)), PrivateAlarm(), now + 1_000)
+        val alarm = engine.snapshot().single()
+        advance(1_000)
+        engine.event(alarm.id, 0)
+        engine.update(alarm.id, WakeMachine::startMission)
+        val start = stored(alarm.id)
+        advance(25_000)
+        engine.recordPrefix(start, 5)
+        advance(1_000)
+        engine.leaveMissions()
+        advance(2_000)
+        val fresh = coordinator()
+        fresh.restore(recalculate = true, recoverSound = false)
+        fresh.recordPrefix(start, 4)
+        val restored = stored(alarm.id)
+        assertEquals(5, restored.duck!!.bestPrefix)
+        assertEquals(1f, MissionVolume.factor(restored, tick, fresh.currentBoot))
+        assertEquals(start.version, restored.version)
+        fresh.recordPrefix(start, 6)
+        advance(1_000)
+        assertEquals(.25f, MissionVolume.factor(stored(alarm.id), tick, fresh.currentBoot))
+        fresh.update(alarm.id) { r, t -> WakeMachine.progress(r, start.version, t) }
+        fresh.recordPrefix(start, 10)
+        assertEquals(0, stored(alarm.id).duck!!.bestPrefix)
+    }
 }

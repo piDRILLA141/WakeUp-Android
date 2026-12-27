@@ -6,7 +6,8 @@ import android.os.UserManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
+import android.os.Looper
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -37,8 +38,18 @@ class RingingHandoffTest {
 
     @After fun close() {
         runBlocking {
-            app.engine.delete("b")
-            app.engine.update("first") { current, now -> WakeMachine.cancel(current, now) }
+            // The coordinator may still be reconciling on the paused Robolectric main looper.
+            val cleanup = async(Dispatchers.IO) {
+                app.engine.delete("b")
+                app.engine.update("first") { current, now -> WakeMachine.cancel(current, now) }
+            }
+            withTimeout(10_000) {
+                while (!cleanup.isCompleted) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    delay(5)
+                }
+            }
+            cleanup.await()
         }
         app.runtime.close()
         app.privateDb.close()
@@ -99,7 +110,11 @@ class RingingHandoffTest {
             compose.onAllNodes(isDialog()).assertCountEquals(0)
             assertEquals(previous.deadline, runBlocking { app.runtime.dao().run(previous.id)!!.model().deadline })
             compose.onNodeWithText(checkButton).performClick()
-            compose.waitUntil(8_000) { compose.onAllNodesWithText(checkButton).fetchSemanticsNodes().isEmpty() }
+            // The busy button also loses its label, before Room has committed the answer.
+            waitFor("Пробуждение подтверждено")
+            val vm = ViewModelProvider(activity.get())[RingingViewModel::class.java]
+            compose.waitUntil(8_000) { vm.confirming.value == null }
+            compose.onAllNodesWithText(checkButton).assertCountEquals(0)
             for (id in listOf(previous.id, active.id)) {
                 assertEquals(RunState.COMPLETED, runBlocking { app.runtime.dao().run(id)!!.model().state })
             }

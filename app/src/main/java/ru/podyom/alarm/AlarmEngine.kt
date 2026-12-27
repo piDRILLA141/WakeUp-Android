@@ -628,7 +628,7 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         val before = runs()
         val next = before.firstOrNull { it.plan.id == id && it.state == RunState.SCHEDULED } ?: return@withLock
         commitThenReconcile(before) {
-            put(next, WakeMachine.cancel(next, now()), "SKIPPED")
+            put(next, WakeMachine.cancel(next, now()).copy(disposition = "skipped"), "SKIPPED")
             if (next.plan.days.isEmpty()) dao.putAlarm(next.plan.copy(enabled = false).row())
             else create(next.plan, Schedule.next(next.plan, Instant.ofEpochMilli(next.scheduledAt), zoneId()).toEpochMilli())
         }

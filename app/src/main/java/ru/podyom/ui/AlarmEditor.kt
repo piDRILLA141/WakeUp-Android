@@ -110,6 +110,12 @@ private val profileDraftSaver = Saver<PrivateAlarm, String>(
                     ToggleRow("Приглушать во время задания", p.duckDuringMission,
                         "После начала задания звонок станет тише.") { change(p.copy(duckDuringMission = it)) }
                 }
+                if (!p.quick && p.duckDuringMission) item {
+                    ToggleRow("Возвращать громкость при бездействии", p.restoreVolumeOnIdle,
+                        "Если перестать выполнять задание, громкость будильника постепенно восстановится.") {
+                        change(p.copy(restoreVolumeOnIdle = it))
+                    }
+                }
                 item {
                     ToggleRow("Усилить сигнал без ответа", p.escalationSeconds != null,
                         if (p.quick) "Если не выключить звонок, включится запасная мелодия."
@@ -181,8 +187,30 @@ private val profileDraftSaver = Saver<PrivateAlarm, String>(
                 }
                 if(!p.quick) item { HorizontalDivider(); Text("Повторно не засну", style=MaterialTheme.typography.titleLarge); ToggleRow("Проверить, что я проснулся", p.wakeCheck, "После задания попрошу подтвердить, что ты уже встал.") {change(p.copy(wakeCheck=it))} }
                 if(p.wakeCheck) {
+                    item {
+                        Text("Режим проверки", style = MaterialTheme.typography.titleMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (mode in WakeCheckMode.entries) {
+                                FilterChip(selected = p.checkMode == mode, onClick = {
+                                    change(p.copy(strictCheck = mode == WakeCheckMode.STRICT,
+                                        smartCheck = mode == WakeCheckMode.SMART))
+                                }, label = { Text(when (mode) {
+                                    WakeCheckMode.NORMAL -> "Обычный"
+                                    WakeCheckMode.SMART -> "Умный"
+                                    WakeCheckMode.STRICT -> "Строгий"
+                                }) })
+                            }
+                        }
+                        Text(when (p.checkMode) {
+                            WakeCheckMode.NORMAL -> "Когда придёт время, подтверди пробуждение кнопкой."
+                            WakeCheckMode.STRICT -> "Для каждого подтверждения нужно самостоятельно решить пример."
+                            WakeCheckMode.SMART -> if (p.independent)
+                                "Независимый будильник всегда требует ручного подтверждения."
+                            else "Экспериментальный режим. Задание следующего связанного будильника может подтвердить первую проверку. Если данных мало, появится обычная проверка."
+                        }, style = MaterialTheme.typography.bodySmall)
+                    }
                     item { Text("Задержка после задания"); FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)) { listOf(1,3,5,10,15,20).forEach { minutes -> FilterChip(p.wakeDelaySeconds==minutes*60,{change(p.copy(wakeDelaySeconds=minutes*60))}, label={Text("$minutes мин")}) } }; NumberSetting("Своя задержка, минут",p.wakeDelaySeconds/60,1..1440) {change(p.copy(wakeDelaySeconds=it*60))} }
-                    item { Text("Время на ответ"); FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)) { listOf(30,60,100,120).forEach { seconds -> FilterChip(p.confirmSeconds==seconds,{change(p.copy(confirmSeconds=seconds))},label={Text("$seconds с")}) } }; ToggleRow("Усиленная проверка", p.strictCheck, "Для подтверждения нужно решить пример.") {change(p.copy(strictCheck=it))}; NumberSetting("Контрольных проверок",p.checkCount,1..3) {change(p.copy(checkCount=it))}; if(p.checkCount>1) NumberSetting("Между проверками, минут",p.laterCheckSeconds/60,1..1440) {change(p.copy(laterCheckSeconds=it*60))}; Text("Если ответа нет, сигнал зазвонит снова. После задания цикл продолжится.",style=MaterialTheme.typography.bodySmall) }
+                    item { Text("Время на ответ"); FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)) { listOf(30,60,100,120).forEach { seconds -> FilterChip(p.confirmSeconds==seconds,{change(p.copy(confirmSeconds=seconds))},label={Text("$seconds с")}) } }; NumberSetting("Контрольных проверок",p.checkCount,1..3) {change(p.copy(checkCount=it))}; if(p.checkCount>1) NumberSetting("Между проверками, минут",p.laterCheckSeconds/60,1..1440) {change(p.copy(laterCheckSeconds=it*60))}; Text("Если ответа нет, сигнал зазвонит снова. После задания цикл продолжится.",style=MaterialTheme.typography.bodySmall) }
                 }
                 if(p.quick) item {
                     Text("Быстрый будильник отключается обычным подтверждением, без заданий и проверки пробуждения.")

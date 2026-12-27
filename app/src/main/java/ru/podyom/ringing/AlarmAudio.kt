@@ -108,8 +108,9 @@ class AlarmAudio(
         val d = MissionVolume.valid(run, now, boot)
         if (d != null) {
             val age = now - d.anchor
-            if (d.leftAt != null) {
-                if (now - d.leftAt < MissionVolume.LEAVE_MS) return 80L
+            val leftAt = d.leftAt
+            if (leftAt != null) {
+                if (now - leftAt < MissionVolume.LEAVE_MS) return 80L
             } else if (age < 800L || age - d.grace in 0 until MissionVolume.RESTORE_MS) {
                 return 100L
             }

@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import ru.podyom.app
 import ru.podyom.core.*
 import ru.podyom.missions.*
 import ru.podyom.ui.*
@@ -68,7 +69,8 @@ import java.time.format.DateTimeFormatter
                     if (message.isNotBlank()) Text(message)
                 }
                 CheckPage.LOADING -> Text("Загрузка проверки…")
-                CheckPage.CONFIRMED -> Text(ru.podyom.wakecheck.wakeConfirmedText(run?.cancelledBackups ?: 0), style = MaterialTheme.typography.headlineMedium)
+                CheckPage.CONFIRMED -> Text(if (run != null && run.automaticChecks > 0 && route.index == 0)
+                    automaticWakeText else ru.podyom.wakecheck.wakeConfirmedText(run?.cancelledBackups ?: 0), style = MaterialTheme.typography.headlineMedium)
                 CheckPage.EXPIRED, CheckPage.RE_RING -> Text("Время подтверждения истекло")
                 CheckPage.CANCELLED -> Text("Проверка отменена")
                 CheckPage.MISSING -> Text("Проверка не найдена")
@@ -95,6 +97,7 @@ import java.time.format.DateTimeFormatter
                 Text("Задание ${run.missionIndex+1} из ${run.plan.missions.size} · ${run.mission.kind.title}",style=MaterialTheme.typography.titleLarge)
                 LinearProgressIndicator(progress={run.progress.toFloat()/run.mission.count},modifier=Modifier.fillMaxWidth())
                 Text("Выполнено ${run.progress} из ${run.mission.count}")
+                VolumeHint(run, context.app.engine.currentBoot)
                 if (run.mission.kind == MissionKind.PHOTO) {
                     val photoId = private?.photoId
                     val reference by key(photoId) {
@@ -110,6 +113,7 @@ import java.time.format.DateTimeFormatter
                 }
             }
             RunState.WAITING_WAKE_CHECK -> {
+                if (run.automaticChecks > 0) Text(automaticWakeText)
                 Text("Проверка впереди", style = MaterialTheme.typography.headlineSmall)
                 EventCountdown(run.eventAt) { "Вернёмся через $it. Можно закрыть приложение — проверка сохранена в системном расписании." }
                 OutlinedButton(onClick = onClose) { Text("Продолжить утро") }
@@ -122,7 +126,7 @@ import java.time.format.DateTimeFormatter
                 EventCountdown(run.eventAt) { "Сигнал отложен на $it" }
                 OutlinedButton(onClick = onClose) { Text("Закрыть экран") }
             }
-            RunState.COMPLETED,RunState.CANCELLED -> {Text(if(run.state==RunState.COMPLETED) "Хорошего тебе дня" else "Этот звонок завершён",style=MaterialTheme.typography.headlineLarge);if (run.cancelledBackups > 0) Text(ru.podyom.wakecheck.wakeConfirmedText(run.cancelledBackups)); Text("Следующее регулярное срабатывание остаётся в расписании.");Button(onClick=onClose){Text("Готово")}}
+            RunState.COMPLETED,RunState.CANCELLED -> {Text(if(run.state==RunState.COMPLETED) "Хорошего тебе дня" else "Этот звонок завершён",style=MaterialTheme.typography.headlineLarge);if (run.automaticChecks > 0) Text(automaticWakeText); if (run.cancelledBackups > 0) Text(ru.podyom.wakecheck.wakeConfirmedText(run.cancelledBackups)); Text("Следующее регулярное срабатывание остаётся в расписании.");Button(onClick=onClose){Text("Готово")}}
             RunState.MISSED -> { Text("Будильник пропущен"); Button(onClick=onClose) { Text("Закрыть экран") } }
             RunState.SCHEDULED -> Text("Будильник запланирован на ${date(run.eventAt)}")
         }
@@ -264,4 +268,27 @@ private fun MemoryPanel(seed: Int, spec: MissionSpec, onAnswer: (String) -> Unit
         }
     }
     TextButton(onClick = { entered = ""; showing = true }, enabled = !showing) { Text("Показать ещё раз") }
+}
+
+@Composable
+private fun VolumeHint(run: AlarmRun, boot: Int) {
+    val duck = MissionVolume.valid(run, android.os.SystemClock.elapsedRealtime(), boot) ?: return
+    val owner = LocalLifecycleOwner.current
+    val growingAt = duck.anchor + duck.grace
+    val fullAt = duck.leftAt?.plus(MissionVolume.LEAVE_MS) ?: (growingAt + MissionVolume.RESTORE_MS)
+    val hint by key(duck) {
+        produceState("", owner) {
+            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                if (duck.leftAt == null) {
+                    delay((growingAt - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                    value = "Громкость увеличивается"
+                }
+                delay((fullAt - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                value = "Продолжите задание, чтобы приглушить звук"
+            }
+        }
+    }
+    androidx.compose.animation.AnimatedVisibility(visible = hint.isNotEmpty()) {
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    }
 }
