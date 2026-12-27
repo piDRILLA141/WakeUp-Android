@@ -20,11 +20,18 @@ adb_timeout=150
 if [[ "$api_level" == 37 ]]; then
   # The default 320x640 AVD for 37.0 did not bring up adbd on the CI runner.
   hardware=(--device pixel_6)
-  options=(-cores 2 -memory 3072 -show-kernel)
+  options=(-cores 2 -memory 3072 -partition-size 6144 -show-kernel)
   adb_timeout=300
 fi
 adb start-server
 printf 'no\n' | avdmanager create avd "${hardware[@]}" --name "$avd" --package "$image" --path "$ANDROID_AVD_HOME/${avd}.avd" --force
+if [[ "$api_level" == 37 ]]; then
+  # The stock API 37.0 partition ran out of space before even the first APK.
+  # Avoid display reconfiguration while the window service starts.
+  config="$ANDROID_AVD_HOME/$avd.avd/config.ini"
+  sed -i -E '/^(hw\.lcd\.(width|height|density)|disk\.dataPartition\.size)[[:space:]]*=/d' "$config"
+  printf '%s\n' hw.lcd.width=864 hw.lcd.height=1920 hw.lcd.density=320 disk.dataPartition.size=6G >> "$config"
+fi
 "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx "$avd"
 "$ANDROID_HOME/emulator/emulator" -accel-check
 "$ANDROID_HOME/emulator/emulator" -avd "$avd" "${options[@]}" -no-window -no-audio -no-snapshot \
@@ -32,7 +39,12 @@ printf 'no\n' | avdmanager create avd "${hardware[@]}" --name "$avd" --package "
 emulator_pid=$!
 cleanup() {
   status=$?
-  if [ "$status" -ne 0 ]; then tail -100 "$RUNNER_TEMP/podyom-emulator-$api_level.log"; fi
+  if [ "$status" -ne 0 ]; then
+    tail -100 "$RUNNER_TEMP/podyom-emulator-$api_level.log"
+    if [[ "$api_level" == 37 ]]; then
+      timeout 10s adb logcat -b crash -d -t 90 || true
+    fi
+  fi
   adb -s emulator-5554 emu kill || kill "$emulator_pid" || true
 }
 trap cleanup EXIT
@@ -41,8 +53,25 @@ echo "ADB connected"
 timeout 210s bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
 echo "Device booted"
 test "$(adb shell getprop ro.build.version.sdk | tr -d "\r")" = "$api_level"
-adb shell input keyevent KEYCODE_WAKEUP
-adb shell wm dismiss-keyguard
+if [[ "$api_level" == 37 ]]; then
+  # BOOT_COMPLETED can precede a zygote restart on a freshly created AVD.
+  timeout 150s bash -c '
+    until
+      pid="$(adb shell pidof system_server | tr -d "\r")" &&
+      test -n "$pid" && sleep 12 &&
+      test "$pid" = "$(adb shell pidof system_server | tr -d "\r")" &&
+      adb shell input keyevent KEYCODE_WAKEUP &&
+      adb shell wm dismiss-keyguard &&
+      adb shell wm size | grep -q 864x1920 &&
+      adb shell wm density | grep -q 320 &&
+      adb shell pm path android | grep -q "^package:"
+    do
+      sleep 3
+    done'
+else
+  adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard
+fi
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
@@ -50,17 +79,24 @@ if [[ "$api_level" == 30 ]]; then
   adb shell settings put system font_scale 1.35
   adb shell wm size 720x1280
   adb shell wm density 320
-elif [[ "$api_level" == 36 || "$api_level" == 37 ]]; then
+elif [[ "$api_level" == 36 ]]; then
   adb shell wm size 864x1920
   adb shell wm density 320
 fi
 output="app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected"
 if [[ -n "${PODYOM_TRIAL_DIR:-}" ]]; then
   mkdir -p "app/build/instrumentation-api$api_level"
+  adb shell df -h /data
   adb install -r "$PODYOM_MAIN_APK"
   adb install -r "$PODYOM_TRIAL_DIR"/Podyom-*-trial.apk
   adb shell pm list packages -U ru.podyom | tee "app/build/instrumentation-api$api_level/packages.txt"
   test "$(grep -E '^package:ru\.podyom(\.trial)? uid:' "app/build/instrumentation-api$api_level/packages.txt" | cut -d: -f3 | sort -u | wc -l)" = 2
+  # Exercise the actual Trial binary and its own protected database on the disposable AVD.
+  adb shell am start -W -n ru.podyom.trial/ru.podyom.ui.MainActivity
+  timeout 45s bash -c 'until adb shell run-as ru.podyom.trial ls /data/user_de/0/ru.podyom.trial/databases/runtime.db 2>/dev/null | grep -q "^/data/user_de/"; do sleep 2; done'
+  adb shell pidof ru.podyom.trial
+  adb shell run-as ru.podyom.trial ls -l /data/user_de/0/ru.podyom.trial/databases/runtime.db
+  adb shell am force-stop ru.podyom.trial
 fi
 gradle_status=0
 ./gradlew :app:connectedDebugAndroidTest --console=plain || gradle_status=$?
