@@ -144,8 +144,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scheduleCompleted.value++
     }
 
-    fun endCurrentRings(ids: Set<String>) = action {
-        val count = app.engine.endCurrentRings(ids)
+    fun endCurrentRings(keys: Set<RingKey>) = action {
+        val count = app.engine.endCurrentRings(keys)
         messages.emit("Завершено звонков: $count.")
     }
 
@@ -188,9 +188,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun cancelCheck(key: CheckKey) = action { app.engine.cancelCheck(key) }
     fun test(fast: Boolean = false) = action {
-        val p = AlarmPlan(UUID.randomUUID().toString(), missions = listOf(MissionSpec(count = 1)), wakeDelaySeconds = if (fast) 10 else 180, confirmSeconds = if(fast) 10 else 100)
-        app.engine.save(p, PrivateAlarm(title = if (fast) "Тест проверки пробуждения" else "Тест будильника"), System.currentTimeMillis() + 10_000)
-        messages.emit("Настоящий системный будильник установлен через 10 секунд")
+        if (app.engine.scheduleTest(fast)) messages.emit("Настоящий системный будильник установлен через 10 секунд")
     }
     fun systemTheme() = action { app.settings.systemTheme(true) }
     fun light(value: Boolean) = action { app.settings.light(value) }

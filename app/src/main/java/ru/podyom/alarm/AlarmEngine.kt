@@ -16,6 +16,7 @@ import java.util.UUID
 class AlarmEngine(private val app: App, private val clock: () -> Long = System::currentTimeMillis, private val elapsed: () -> Long = android.os.SystemClock::elapsedRealtime, private val zoneId: () -> ZoneId = ZoneId::systemDefault, private val registerReplacement: (AlarmRun) -> Unit = { app.scheduler.schedule(it) }) {
     private val mutex = Mutex()
     private var lastQuickAt = Long.MIN_VALUE
+    private val lastTestAt = mutableMapOf<Boolean, Long>()
     private val db get() = app.runtime
     private val dao get() = db.dao()
     private fun now() = clock()
@@ -105,9 +106,9 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         }
     }
 
-    suspend fun endCurrentRings(ids: Set<String>): Int = mutex.withLock {
+    suspend fun endCurrentRings(keys: Set<RingKey>): Int = mutex.withLock {
         val before = runs()
-        val active = before.filter { it.sounding && it.id in ids }
+        val active = before.filter { it.sounding && it.ringKey in keys }
         if (active.isEmpty()) return@withLock 0
         commitThenReconcile(before) {
             active.forEach { put(it, WakeMachine.cancel(it, now(), emergency = true), "RING_CANCELLED_BY_USER") }
@@ -354,6 +355,19 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         val plan=AlarmShortcuts.quick(UUID.randomUUID().toString(),instant,zoneId())
         try { save(plan,PrivateAlarm(title="Через 20 минут", commonSound=true, commonVideo=true));return plan }
         catch(e:Exception) { mutex.withLock {lastQuickAt=Long.MIN_VALUE};throw e }
+    }
+    /** Debounce only the same ten-second shortcut. Distinct user alarms can coincide. */
+    suspend fun scheduleTest(fast: Boolean): Boolean {
+        val at = elapsed()
+        return mutex.withLock {
+            if (lastTestAt[fast]?.let { at - it in 0..1_500 } == true) return@withLock false
+            val plan = AlarmPlan(UUID.randomUUID().toString(), missions = listOf(MissionSpec(count = 1)),
+                wakeDelaySeconds = if (fast) 10 else 180, confirmSeconds = if (fast) 10 else 100)
+            val profile = PrivateAlarm(title = if (fast) "Тест проверки пробуждения" else "Тест будильника")
+            saveLocked(plan, profile, now() + 10_000)
+            lastTestAt[fast] = at
+            true
+        }
     }
     // Compatibility with unversioned intents from an older installed build.
     suspend fun confirmCheck(id: String, answer: String = "", expectedVersion: Int? = null) {

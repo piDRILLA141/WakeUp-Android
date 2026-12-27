@@ -10,6 +10,7 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "ru.podyom"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 28
         targetSdk = 36
         versionCode = 12
@@ -18,7 +19,13 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            if (providers.gradleProperty("podyomUnsignedApk").orNull == "true") {
+            val unsigned = providers.gradleProperty("podyomUnsignedApk").orNull == "true"
+            if (providers.gradleProperty("podyomTrial").orNull == "true") {
+                require(!unsigned) { "Пробная сборка использует только временную debug-подпись" }
+                applicationIdSuffix = ".trial"
+                versionNameSuffix = "-trial"
+                manifestPlaceholders["appLabel"] = "Подъём · Проба"
+            } else if (unsigned) {
                 signingConfig = null
             }
         }

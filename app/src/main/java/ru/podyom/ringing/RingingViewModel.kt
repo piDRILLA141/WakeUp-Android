@@ -32,9 +32,9 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
         }
     }
     suspend fun profile(key:String)=app.engine.profile(key)
-    fun endCurrentRings(ids: Set<String>) {
-        val id = ids.firstOrNull() ?: return
-        action(id) { app.engine.endCurrentRings(ids) }
+    fun endCurrentRings(keys: Set<RingKey>) {
+        val id = keys.firstOrNull()?.runId ?: return
+        action(id) { app.engine.endCurrentRings(keys) }
     }
 
     private fun transition(snapshot: AlarmRun, operation: (AlarmRun, Long) -> AlarmRun) = action(snapshot.id) {
@@ -104,7 +104,7 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
     fun movement(origin: AlarmRun, count: Int) = action(origin.id) {
         app.engine.update(origin.id) { run, time ->
             if (run.state != RunState.MISSION_RUNNING || run.missionIndex != origin.missionIndex ||
-                run.cycle != origin.cycle || run.ringingSince != origin.ringingSince || run.mission.kind != origin.mission.kind) return@update run
+                run.ringKey != origin.ringKey || run.mission.kind != origin.mission.kind) return@update run
             var next = run
             repeat(count.coerceIn(1, 20)) {
                 if (next.missionIndex == origin.missionIndex && next.state == RunState.MISSION_RUNNING) {

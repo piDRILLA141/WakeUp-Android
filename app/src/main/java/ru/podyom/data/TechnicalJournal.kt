@@ -56,7 +56,7 @@ class TechnicalJournal(private val app: App) {
 
     companion object {
         private val ID = Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
-        private val FIXED_CODES = setOf("notification", "full_screen", "overlay", "list", "unknown",
+        private val FIXED_CODES = setOf("notification", "full_screen", "overlay", "list", "active", "unknown",
             "exact_alarm", "foreground_service", "registration", "overlay_window", "ring_limit")
 
         fun decode(row: EventRow): TechnicalRecord? {

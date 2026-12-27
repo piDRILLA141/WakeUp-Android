@@ -1,6 +1,5 @@
 package ru.podyom.ui
 
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.selection.toggleable
@@ -178,12 +177,13 @@ import java.util.UUID
                     if (diagnostics.isNotEmpty()) item { Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) { Text("Расписание требует внимания: ${diagnostics.first().diagnostic}", Modifier.padding(16.dp)) } }
                     if (!selecting && ringing.size > 1) item {
                         OutlinedButton(onClick = {
-                            confirm = "Завершить текущие звонки (${ringing.size})? Незавершённые задания останутся в истории. Будущие сигналы и проверки сохранятся." to { vm.endCurrentRings(ringing.map { it.id }.toSet()) }
+                            val keys = ringing.map { it.ringKey }.toSet()
+                            confirm = "Завершить текущие звонки (${ringing.size})? Незавершённые задания останутся в истории. Будущие сигналы и проверки сохранятся." to { vm.endCurrentRings(keys) }
                         }) { Text("Завершить текущие звонки") }
                     }
                     if (!selecting && runs.any { !it.terminal && it.state != RunState.SCHEDULED }) {
                         items(runs.filter { !it.terminal && it.state != RunState.SCHEDULED }, key = { "active-${it.id}" }) { run ->
-                            Card(onClick = { context.startActivity(if (run.state == RunState.WAKE_CHECK_ACTIVE) CheckRoute(run.checkKey, run.version, "list").intent(context) else Intent(context, RingingActivity::class.java).putExtra("runId", run.id)) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                            Card(onClick = { context.startActivity(if (run.state == RunState.WAKE_CHECK_ACTIVE) CheckRoute(run.checkKey, run.version, "list").intent(context) else RingingActivity.open(context, run.id)) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
                                     val status = when {
                                         run.sounding && run.id != ringing.firstOrNull()?.id -> "В очереди · не завершён"

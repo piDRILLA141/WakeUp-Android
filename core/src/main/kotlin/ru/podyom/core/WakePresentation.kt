@@ -7,9 +7,24 @@ data class CheckKey(val runId: String, val cycle: Int, val index: Int) {
 
 val AlarmRun.checkKey: CheckKey get() = CheckKey(id, cycle, checkIndex)
 
-fun nextActiveCheck(runs: List<AlarmRun>, now: Long, excludeId: String? = null): AlarmRun? =
-    runs.asSequence().filter { it.id != excludeId && it.state == RunState.WAKE_CHECK_ACTIVE && it.deadline > now }
+/** A live ring always owns the screen, including while its mission is in progress. */
+fun nextActiveCheck(runs: List<AlarmRun>, now: Long, excludeId: String? = null): AlarmRun? {
+    if (runs.any { it.sounding }) return null
+    return runs.asSequence().filter { it.id != excludeId && it.state == RunState.WAKE_CHECK_ACTIVE && it.deadline > now }
         .minWithOrNull(compareBy<AlarmRun> { it.deadline }.thenBy { it.id })
+}
+
+/** The requested history page is a fallback, never a lock on the active session. */
+data class RingingTarget(val runId: String, val check: CheckKey? = null) {
+    fun resolve(runs: List<AlarmRun>, now: Long): RingingTarget {
+        RingingPriority.next(runs)?.let { return RingingTarget(it.id) }
+        val requested = runs.firstOrNull { it.id == runId }
+        if (requested?.state == RunState.WAKE_CHECK_ACTIVE && requested.deadline > now &&
+            (check == null || check == requested.checkKey)) return this
+        val active = nextActiveCheck(runs, now) ?: return this
+        return RingingTarget(active.id, active.checkKey)
+    }
+}
 
 enum class CheckPage { LOADING, MISSING, ACTIVE, CONFIRMED, EXPIRED, RE_RING, CANCELLED, CHANGED }
 

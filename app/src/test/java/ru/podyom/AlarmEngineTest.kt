@@ -643,7 +643,7 @@ class AlarmEngineTest {
         assertEquals(4, active.size)
         coordinator.update(active.last().id, WakeMachine::startMission)
         coordinator.update(active.last().id) { run, time -> WakeMachine.progress(run, run.version, time) }
-        assertEquals(3, coordinator.endCurrentRings(active.map { it.id }.toSet()))
+        assertEquals(3, coordinator.endCurrentRings(active.map { it.ringKey }.toSet()))
         assertEquals(4, runs().count { it.state == RunState.SCHEDULED })
         assertEquals(1, runs().count { it.state == RunState.WAITING_WAKE_CHECK })
         assertEquals(3, runs().count { it.state == RunState.CANCELLED && it.firedAt > 0 })

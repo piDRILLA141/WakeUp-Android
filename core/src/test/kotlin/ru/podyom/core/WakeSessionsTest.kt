@@ -17,7 +17,8 @@ class WakeSessionsTest {
         assertFalse(matches(later, earlier))
         assertFalse(matches(earlier, later, enabled = false))
         assertFalse(matches(earlier, later.copy(scheduledAt = start + 2 * WakeSessions.WINDOW_MS)))
-        assertTrue(matches(earlier, later.copy(scheduledAt = start)))
+        assertFalse(matches(earlier, later.copy(scheduledAt = start)))
+        assertFalse(matches(earlier, later.copy(scheduledAt = start + 59_999)))
         val nearMidnight = start + (17 * 60 + 55) * 60_000L
         assertFalse(matches(earlier.copy(scheduledAt = nearMidnight), later.copy(scheduledAt = nearMidnight + 600_000)))
     }

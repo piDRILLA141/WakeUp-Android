@@ -24,7 +24,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     val engine = context.app.engine
                     if (cycle >= 0 && index >= 0) {
                         val result = engine.confirmWake(CheckKey(id, cycle, index))
-                        if (result in setOf(CheckConfirmation.ACCEPTED, CheckConfirmation.ALREADY_CONFIRMED)) {
+                        if (result == CheckConfirmation.ACCEPTED) {
                             Toast.makeText(context, ru.podyom.wakecheck.wakeConfirmedText(engine.cancelledBackups(id)), Toast.LENGTH_SHORT).show()
                         }
                     } else {

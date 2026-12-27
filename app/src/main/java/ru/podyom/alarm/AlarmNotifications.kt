@@ -49,9 +49,8 @@ object AlarmNotifications {
             lockscreenVisibility=Notification.VISIBILITY_PUBLIC
         }
     }
-    fun activity(context: Context, id: String, followRinging: Boolean = false) = PendingIntent.getActivity(context, 0,
-        Intent(context, RingingActivity::class.java).setData("podyom://screen/$id/$followRinging".toUri())
-            .putExtra("runId", id).putExtra("followRinging", followRinging).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+    fun activity(context: Context, id: String) = PendingIntent.getActivity(context, 0,
+        RingingActivity.open(context, id).setData("podyom://screen/$id".toUri()),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         if (Build.VERSION.SDK_INT >= 35) ActivityOptions.makeBasic().setPendingIntentCreatorBackgroundActivityStartMode(if (Build.VERSION.SDK_INT >= 36) ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS else ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null)
     fun wakeActivity(context: Context, run: AlarmRun, fullScreen: Boolean = false): PendingIntent {
@@ -71,12 +70,14 @@ object AlarmNotifications {
             .setContentTitle(title).setContentText(if (run == null) "Подготовка звонка…" else "Пора вставать · нажмите, чтобы выполнить задание")
             .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setOnlyAlertOnce(!announce)
-            .apply { if (run != null) { val open = activity(context, run.id, followRinging = true); setContentIntent(open); setFullScreenIntent(open, true) } }.build()
+            .apply { if (run != null) { val open = activity(context, run.id); setContentIntent(open); setFullScreenIntent(open, true) } }.build()
     fun refreshChecks(context: Context, runs: List<AlarmRun>, internalHostVisible: Boolean = false) {
         val manager = context.getSystemService(NotificationManager::class.java)
+        val ringing = runs.any { it.sounding }
         runs.forEach { r ->
             val active = r.state == RunState.WAKE_CHECK_ACTIVE
-            if (r.state !in setOf(RunState.WAITING_WAKE_CHECK, RunState.WAKE_CHECK_ACTIVE, RunState.SNOOZED)) {
+            if ((active && (ringing || r.deadline <= System.currentTimeMillis())) ||
+                r.state !in setOf(RunState.WAITING_WAKE_CHECK, RunState.WAKE_CHECK_ACTIVE, RunState.SNOOZED)) {
                 manager.cancel(r.id, 42); manager.cancel(r.id,43); return@forEach
             }
             manager.cancel(r.id,if(active) 42 else 43)
@@ -109,17 +110,17 @@ object AlarmNotifications {
         ids.forEach { id -> manager.cancel(id, 42); manager.cancel(id, 43) }
     }
 
-    fun checkForeground(context:Context,run:AlarmRun) = NotificationCompat.Builder(context,STATUS)
-        .setSmallIcon(R.drawable.ic_alarm).setContentTitle("Проверка пробуждения активна")
-        .setContentText("Осталось подтвердить пробуждение").setOngoing(true).setOnlyAlertOnce(true)
-        .setContentIntent(wakeActivity(context, run)).build()
+    fun overlayStatus(context: Context) = NotificationCompat.Builder(context, STATUS)
+        .setSmallIcon(R.drawable.ic_alarm).setContentTitle("Подъём")
+        .setContentText("Включён показ поверх приложений").setOngoing(true).setOnlyAlertOnce(true)
+        .build()
     fun audioFailure(context: Context, id: String, message: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
         runCatching {
             manager.notify(44, NotificationCompat.Builder(context, STATUS).setSmallIcon(R.drawable.ic_alarm)
                 .setContentTitle("Проблема со звуком будильника").setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setContentIntent(activity(context, id, followRinging = true)).build())
+                .setContentIntent(activity(context, id)).build())
         }
     }
 

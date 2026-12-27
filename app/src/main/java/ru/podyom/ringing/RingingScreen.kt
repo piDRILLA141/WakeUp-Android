@@ -22,23 +22,23 @@ import kotlinx.coroutines.delay
 import ru.podyom.core.*
 import ru.podyom.missions.*
 import ru.podyom.ui.*
-import ru.podyom.wakecheck.CheckRoute
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 @Composable fun RingingScreen(
-    id: String, vm: RingingViewModel, loaded: List<AlarmRun>?, unlocked: Boolean, onUnlock: () -> Unit, onClose: () -> Unit,
-    route: CheckRoute? = null, clock24: Boolean = true, openRing: (String) -> Unit = {},
+    target: RingingTarget, vm: RingingViewModel, loaded: List<AlarmRun>?, unlocked: Boolean, onUnlock: () -> Unit, onClose: () -> Unit,
+    now: Long, clock24: Boolean = true,
 ) {
+    val id = target.runId
+    val route = target.check
     val runs = loaded.orEmpty()
     val run = runs.firstOrNull { it.id == id }
     val confirming by vm.confirming.collectAsStateWithLifecycle()
     val feedback by vm.message.collectAsStateWithLifecycle()
     val message = feedback?.takeIf { run != null && it.belongsTo(run) }?.text.orEmpty()
-    var now by remember {mutableLongStateOf(System.currentTimeMillis())}
     var emergency by rememberSaveable(run?.state, run?.checkIndex, run?.cycle) {mutableStateOf(false)}
-    var phrase by rememberSaveable {mutableStateOf("")}
-    var queuedConfirmation by rememberSaveable {mutableStateOf<List<String>>(emptyList())}
+    var phrase by rememberSaveable(run?.state, run?.checkIndex, run?.cycle) {mutableStateOf("")}
+    var queuedConfirmation by remember { mutableStateOf<Set<RingKey>>(emptySet()) }
     val queue = remember(runs) { RingingPriority.ordered(runs) }
     val context=LocalContext.current
     val profileKey = run?.plan?.privateKey
@@ -47,21 +47,9 @@ import java.time.format.DateTimeFormatter
             if (unlocked && profileKey != null) value = vm.profile(profileKey)
         }
     }
-    val routePage = route?.let { checkPage(it.key, loaded, now) }
+    val routePage = route?.let { checkPage(it, loaded, now) }
     val inlineCheck = if (route != null) routePage == CheckPage.ACTIVE
         else run?.state == RunState.WAKE_CHECK_ACTIVE && run.deadline > now
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, route?.key, run?.state, run?.deadline) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            now = System.currentTimeMillis()
-            if (run?.state == RunState.WAKE_CHECK_ACTIVE) {
-                while (now < run.deadline) {
-                    delay(run.deadline - now)
-                    now = System.currentTimeMillis()
-                }
-            }
-        }
-    }
     BackHandler {onClose()} // Leaving the screen never changes the durable state.
     val cameraMission = run?.state == RunState.MISSION_RUNNING && run.mission.kind in setOf(MissionKind.PHOTO, MissionKind.QR)
     val activeVideo = private?.takeIf { it.videoUri.isNotEmpty() && !cameraMission &&
@@ -75,17 +63,13 @@ import java.time.format.DateTimeFormatter
         if (route != null) {
             when (checkNotNull(routePage)) {
                 CheckPage.ACTIVE -> if (run != null) {
-                    ru.podyom.wakecheck.WakeCheckPanel(run, { vm.confirm(route.key, it) },
-                        { emergency = true }, busy = confirming == route.key)
+                    ru.podyom.wakecheck.WakeCheckPanel(run, { vm.confirm(route, it) },
+                        { emergency = true }, busy = confirming == route)
                     if (message.isNotBlank()) Text(message)
                 }
                 CheckPage.LOADING -> Text("Загрузка проверки…")
                 CheckPage.CONFIRMED -> Text(ru.podyom.wakecheck.wakeConfirmedText(run?.cancelledBackups ?: 0), style = MaterialTheme.typography.headlineMedium)
-                CheckPage.EXPIRED -> Text("Время подтверждения истекло")
-                CheckPage.RE_RING -> {
-                    Text("Время проверки истекло. Будильник звонит снова.")
-                    Button(onClick = { openRing(id) }) { Text("Открыть повторный звонок") }
-                }
+                CheckPage.EXPIRED, CheckPage.RE_RING -> Text("Время подтверждения истекло")
                 CheckPage.CANCELLED -> Text("Проверка отменена")
                 CheckPage.MISSING -> Text("Проверка не найдена")
                 CheckPage.CHANGED -> Text("Это уведомление больше не относится к текущей проверке")
@@ -130,7 +114,8 @@ import java.time.format.DateTimeFormatter
                 OutlinedButton(onClick = onClose) { Text("Продолжить утро") }
             }
             RunState.WAKE_CHECK_ACTIVE -> {
-                ru.podyom.wakecheck.WakeCheckPanel(run,{answer->vm.confirm(run.checkKey,answer)},{emergency=true}, busy = confirming == run.checkKey)
+                if (inlineCheck) ru.podyom.wakecheck.WakeCheckPanel(run,{answer->vm.confirm(run.checkKey,answer)},{emergency=true}, busy = confirming == run.checkKey)
+                else Text("Время подтверждения истекло")
             }
             RunState.SNOOZED -> {
                 EventCountdown(run.eventAt) { "Сигнал отложен на $it" }
@@ -142,29 +127,25 @@ import java.time.format.DateTimeFormatter
         }
         if (run.sounding && queue.size > 1) {
             Text("Незавершённых звонков: ${queue.size}", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { queuedConfirmation = queue.map { it.id } }) {
+            OutlinedButton(onClick = { queuedConfirmation = queue.map { it.ringKey }.toSet() }) {
                 Text("Завершить текущие звонки")
             }
         }
         if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.error)
         if(run.sounding && run.snoozes<run.plan.snoozeLimit) OutlinedButton(onClick={vm.snooze(run)},modifier=Modifier.fillMaxWidth()) {Text("Отложить · ${run.plan.snoozeSeconds/60} мин (${run.plan.snoozeLimit-run.snoozes} осталось)")}
-        if(!run.terminal) TextButton(onClick={emergency=true}) {Text("Не могу выполнить · аварийное завершение")}
+        if(!run.terminal && run.state != RunState.WAKE_CHECK_ACTIVE) TextButton(onClick={emergency=true}) {Text("Не могу выполнить · аварийное завершение")}
     }
-    // A saved check route is historical once its key stops matching. Keep hosting the current check.
-    if (!inlineCheck) {
-        ru.podyom.wakecheck.ActiveWakeCheckHost(runs, vm::confirm, vm::cancelCheck, confirming = confirming)
-    }
-    if (queuedConfirmation.isNotEmpty()) AlertDialog(
-        onDismissRequest = { queuedConfirmation = emptyList() },
+    if (queuedConfirmation.isNotEmpty() && run?.sounding == true) AlertDialog(
+        onDismissRequest = { queuedConfirmation = emptySet() },
         title = { Text("Завершить выбранные звонки?") },
         text = { Text("Незавершённые задания останутся в истории. Будущие сигналы и проверки сохранятся.") },
         confirmButton = { TextButton(onClick = {
-            vm.endCurrentRings(queuedConfirmation.toSet())
-            queuedConfirmation = emptyList()
+            vm.endCurrentRings(queuedConfirmation)
+            queuedConfirmation = emptySet()
         }) { Text("Завершить звонки") } },
-        dismissButton = { TextButton(onClick = { queuedConfirmation = emptyList() }) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = { queuedConfirmation = emptySet() }) { Text("Отмена") } },
     )
-    if(emergency && (inlineCheck || route == null && run?.terminal == false)) AlertDialog(onDismissRequest={emergency=false},title={Text("Завершить текущий звонок и проверки?")},text={Column {Text("Если вам плохо или задание недоступно, можно остановиться. Введите «ЗАВЕРШИТЬ». Случай сохранится в истории без штрафов.");OutlinedTextField(phrase,{phrase=it},label={Text("Подтверждение")})}},confirmButton={TextButton(onClick={if (route != null) vm.cancelCheck(route.key) else if (run?.state == RunState.WAKE_CHECK_ACTIVE) vm.cancelCheck(run.checkKey) else run?.let(vm::cancel);emergency=false},enabled=phrase.trim()=="ЗАВЕРШИТЬ"){Text("Завершить")}},dismissButton={TextButton(onClick={emergency=false}){Text("Вернуться")}})
+    if(emergency && (inlineCheck || route == null && run?.terminal == false)) AlertDialog(onDismissRequest={emergency=false},title={Text("Завершить текущий звонок и проверки?")},text={Column {Text("Если вам плохо или задание недоступно, можно остановиться. Введите «ЗАВЕРШИТЬ». Случай сохранится в истории без штрафов.");OutlinedTextField(phrase,{phrase=it},label={Text("Подтверждение")})}},confirmButton={TextButton(onClick={if (route != null) vm.cancelCheck(route) else if (run?.state == RunState.WAKE_CHECK_ACTIVE) vm.cancelCheck(run.checkKey) else run?.let(vm::cancel);emergency=false},enabled=phrase.trim()=="ЗАВЕРШИТЬ"){Text("Завершить")}},dismissButton={TextButton(onClick={emergency=false}){Text("Вернуться")}})
 }
 @Composable
 private fun EventCountdown(eventAt: Long, label: (String) -> String) {
