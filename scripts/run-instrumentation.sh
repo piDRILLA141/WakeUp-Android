@@ -19,12 +19,8 @@ graphics=(-gpu software -feature -Vulkan)
 adb_timeout=150
 if [[ "$api_level" == 37 ]]; then
   # The default 320x640 AVD for 37.0 did not bring up adbd on the CI runner.
-  # Both API 37.0 and 37.2 can abort in SurfaceFlinger's RegionSampling thread
-  # (GoldfishMapper::readFromHost, hasReadColorBufferDma) before app installation.
-  # gfxstream advertises readback DMA when GlDirectMem AND shared slots are
-  # available, independently of GLDMA/GLDMA2. Keep the normal Vulkan memory path.
-  # https://github.com/google/gfxstream/blob/f2a035a1d2cbc05f77c235b4ea6654f0c2610ae5/host/render_control.cpp#L468
-  graphics=(-gpu swiftshader -feature -HasSharedSlotsHostMemoryAllocator)
+  # The API 37 mapper needs the default gfxstream DMA and Vulkan features.
+  graphics=(-gpu swiftshader)
   hardware=(--device pixel_6)
   options=(-cores 2 -memory 3072 -partition-size 6144 -show-kernel)
   adb_timeout=300
@@ -32,6 +28,20 @@ fi
 adb start-server
 printf 'no\n' | avdmanager create avd "${hardware[@]}" --name "$avd" --package "$image" --path "$ANDROID_AVD_HOME/${avd}.avd" --force
 if [[ "$api_level" == 37 ]]; then
+  # Older avdmanager versions parse dotted SDK levels (37.0, 37.2) as android-0.
+  # That disables readColorBufferDma and SurfaceFlinger crashes in GoldfishMapper.
+  # Align the AVD with the selected system image, then also check the booted SDK.
+  target="${image#system-images;}"
+  target="${target%%;*}"
+  for ini in "$ANDROID_AVD_HOME/$avd.ini" "$ANDROID_AVD_HOME/$avd.avd/config.ini"; do
+    echo "AVD descriptor $ini"
+    if grep -E '^target[[:space:]]*=' "$ini"; then
+      sed -i -E "s/^target[[:space:]]*=.*/target=$target/" "$ini"
+    else
+      printf '\ntarget=%s\n' "$target" >> "$ini"
+    fi
+    grep -Fx "target=$target" "$ini"
+  done
   # The stock API 37.0 partition ran out of space before even the first APK.
   # Avoid display reconfiguration while the window service starts.
   config="$ANDROID_AVD_HOME/$avd.avd/config.ini"
@@ -93,6 +103,8 @@ output="app/build/outputs/connected_android_test_additional_output/debugAndroidT
 if [[ -n "${PODYOM_TRIAL_DIR:-}" ]]; then
   mkdir -p "app/build/instrumentation-api$api_level"
   adb shell df -h /data
+  adb shell wm size
+  adb shell wm density
   adb install -r "$PODYOM_MAIN_APK"
   adb install -r "$PODYOM_TRIAL_DIR"/Podyom-*-trial.apk
   adb shell pm list packages -U ru.podyom | tee "app/build/instrumentation-api$api_level/packages.txt"
