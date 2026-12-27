@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
 import androidx.core.os.BundleCompat
 import androidx.lifecycle.Lifecycle
@@ -88,10 +89,16 @@ class RingingActivity : ComponentActivity() {
             val light = if (settings == null || settings.systemTheme) !androidx.compose.foundation.isSystemInDarkTheme() else settings.light
             SetSystemBarAppearance(window, light)
             PodyomTheme(light) {
-                key(target, current?.ringKey) {
-                    RingingScreen(target, vm, loaded, unlocked, ::updateUnlockState, onClose = { finish() },
-                        now = presentationTime, clock24 = settings?.clock24 ?: true)
+                val missions = rememberSaveableStateHolder()
+                val episode = current?.takeIf { it.state == RunState.MISSION_RUNNING }?.ringKey
+                val screen = @Composable {
+                    key(target, current?.ringKey) {
+                        RingingScreen(target, vm, loaded, unlocked, ::updateUnlockState, onClose = { finish() },
+                            now = presentationTime, clock24 = settings?.clock24 ?: true)
+                    }
                 }
+                if (episode == null) screen()
+                else missions.SaveableStateProvider(episode.toString(), screen)
             }
         }
     }

@@ -64,8 +64,21 @@ object Missions {
 
     fun challengeSeed(r: AlarmRun) = r.seed + r.cycle * 100003 + r.missionIndex * 1009 + r.progress * 31
     fun memory(seed: Int, grid: Int, length: Int) = Random(seed).let { rng -> List(length) { rng.nextInt(grid * grid) } }
-    fun textMatches(expected: String, actual: String): Boolean =
-        Normalizer.normalize(expected.trim(), Normalizer.Form.NFC) == Normalizer.normalize(actual.trim(), Normalizer.Form.NFC)
+    private fun normalized(text: String) = Normalizer.normalize(text.trim(), Normalizer.Form.NFC)
+    fun textMatches(expected: String, actual: String): Boolean = normalized(expected) == normalized(actual)
+
+    /** Memory compares whole cells, so e.g. cell 1 is not a prefix of cell 10. */
+    fun correctPrefix(spec: MissionSpec, seed: Int, profile: PrivateAlarm?, input: String): Int =
+        when (spec.kind) {
+            MissionKind.TEXT -> if (profile == null) 0 else
+                normalized(profile.phrase).commonPrefixWith(normalized(input)).length
+            MissionKind.MEMORY -> {
+                val expected = memory(seed, spec.grid, spec.length)
+                val entries = input.split(',')
+                expected.indices.takeWhile { entries.getOrNull(it) == expected[it].toString() }.size
+            }
+            else -> 0
+        }
     fun qrMatches(expected: String, actual: String) = expected.isNotEmpty() && expected == actual
     fun available(kind: MissionKind, hasSensor: Boolean) = kind !in setOf(MissionKind.SHAKE, MissionKind.STEPS) || hasSensor
 }

@@ -105,6 +105,7 @@ import java.time.format.DateTimeFormatter
                     MissionPanel(run.mission, Missions.challengeSeed(run), private,
                         onAnswer = { vm.answer(id, run.version, it) },
                         onMovement = { vm.movement(run, it) },
+                        onPartial = { vm.partial(run, private, it) },
                         fallback = { vm.fallback(run) })
                 }
             }
@@ -192,34 +193,75 @@ private fun AlarmScreenHeader(clock24: Boolean, compact: Boolean) {
 }
 
 @Composable internal fun MissionPanel(spec: MissionSpec, seed: Int, private: PrivateAlarm?,
-    onAnswer: (String) -> Unit, onMovement: (Int) -> Unit, fallback: () -> Unit) {
+    onAnswer: (String) -> Unit, onMovement: (Int) -> Unit, fallback: () -> Unit,
+    onPartial: (String) -> Unit = {}) {
     var input by rememberSaveable(seed) {mutableStateOf("")}
     when(spec.kind) {
         MissionKind.MATH,MissionKind.TEXT -> {
             Text(if(spec.kind==MissionKind.MATH) Missions.math(seed,spec.difficulty).text else private?.phrase?:"Разблокируйте телефон",style=MaterialTheme.typography.headlineSmall)
-            OutlinedTextField(input,{input=it},label={Text(if(spec.kind==MissionKind.MATH) "Ответ" else "Введите фразу")},keyboardOptions=KeyboardOptions(keyboardType=if(spec.kind==MissionKind.MATH) KeyboardType.Number else KeyboardType.Text,autoCorrectEnabled=false),modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(input, {
+                input = it.take(512)
+                if (spec.kind == MissionKind.TEXT) onPartial(input)
+            }, label={Text(if(spec.kind==MissionKind.MATH) "Ответ" else "Введите фразу")},keyboardOptions=KeyboardOptions(keyboardType=if(spec.kind==MissionKind.MATH) KeyboardType.Number else KeyboardType.Text,autoCorrectEnabled=false),modifier=Modifier.fillMaxWidth())
             Button(onClick={onAnswer(input)},enabled=spec.kind==MissionKind.MATH || private!=null,modifier=Modifier.fillMaxWidth()){Text("Проверить")}
         }
-        MissionKind.MEMORY -> MemoryPanel(seed,spec,onAnswer)
+        MissionKind.MEMORY -> MemoryPanel(seed, spec, onAnswer, onPartial)
         MissionKind.QR -> {Text("Отсканируйте зарегистрированный код");if (!private?.qr.isNullOrBlank()) CodeScanner(onCode = onAnswer, modifier = Modifier.fillMaxWidth().height(240.dp))
-            else Text("Код недоступен. Зарегистрируйте его в редакторе или разблокируйте телефон.")}
+            else Text("Код недоступен. Зарегистрируйте его в редакторе или разблокируйте телефон.")
+            TextButton(onClick = fallback) { Text("Заменить математикой") }
+        }
         MissionKind.SHAKE,MissionKind.STEPS -> SensorMission(spec.kind,onMovement,fallback)
         MissionKind.PHOTO -> error("Photo missions require a private reference")
     }
 }
-@Composable private fun MemoryPanel(seed:Int,spec:MissionSpec,onAnswer:(String)->Unit) {
-    val sequence=remember(seed){Missions.memory(seed,spec.grid,spec.length)}
-    var showing by rememberSaveable(seed){mutableStateOf(true)}
-    var highlighted by remember(seed){mutableIntStateOf(-1)}
-    var entered by rememberSaveable(seed){mutableStateOf("")}
-    var replay by rememberSaveable(seed){mutableIntStateOf(0)}
-    var shownReplay by rememberSaveable(seed){mutableIntStateOf(-1)}
-    LaunchedEffect(seed,replay) {if(shownReplay!=replay){showing=true;entered="";delay(400);for(tile in sequence){highlighted=tile;delay(600);highlighted=-1;delay(250)};showing=false;shownReplay=replay}}
-    Text(if(showing) "Запомните порядок подсветки" else "Повторите последовательность")
-    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        repeat(spec.grid){ row -> Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { repeat(spec.grid){ col -> val index=row*spec.grid+col
-            Button(onClick={val list=(entered.takeIf{it.isNotEmpty()}?.split(',')?.map(String::toInt)?:emptyList())+index;entered=list.joinToString(",");if(list.size==sequence.size){onAnswer(entered);replay++}},enabled=!showing,modifier=Modifier.weight(1f).heightIn(min=56.dp),colors=ButtonDefaults.buttonColors(containerColor=if(index==highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,disabledContainerColor=if(index==highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)){Text("${index+1}")}
-        } } }
+@Composable
+private fun MemoryPanel(seed: Int, spec: MissionSpec, onAnswer: (String) -> Unit, onPartial: (String) -> Unit) {
+    val sequence = remember(seed) { Missions.memory(seed, spec.grid, spec.length) }
+    var showing by rememberSaveable(seed) { mutableStateOf(true) }
+    var highlighted by remember(seed) { mutableIntStateOf(-1) }
+    var entered by rememberSaveable(seed) { mutableStateOf("") }
+    var firstDisplay by rememberSaveable(seed) { mutableStateOf(true) }
+    // Only the initial display blocks input. Replays can be interrupted and grant no extra time.
+    LaunchedEffect(seed, showing) {
+        highlighted = -1
+        if (!showing) return@LaunchedEffect
+        delay(400)
+        for (tile in sequence) {
+            highlighted = tile
+            delay(600)
+            highlighted = -1
+            delay(250)
+        }
+        firstDisplay = false
+        showing = false
     }
-    TextButton(onClick={replay++}){Text("Показать ещё раз")}
+    Text(if (showing) "Запомните порядок подсветки" else "Повторите последовательность")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(spec.grid) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(spec.grid) { col ->
+                    val index = row * spec.grid + col
+                    val color = if (index == highlighted) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    Button(onClick = {
+                        showing = false
+                        val value = if (entered.isEmpty()) index.toString() else "$entered,$index"
+                        if (value.count { it == ',' } + 1 == sequence.size) {
+                            entered = ""
+                            onAnswer(value)
+                            if (value != sequence.joinToString(",")) showing = true
+                        } else {
+                            entered = value
+                            onPartial(value)
+                        }
+                    }, enabled = !firstDisplay, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                        contentPadding = PaddingValues(2.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = color, disabledContainerColor = color,
+                            contentColor = if (index == highlighted) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant)) { Text("${index + 1}") }
+                }
+            }
+        }
+    }
+    TextButton(onClick = { entered = ""; showing = true }, enabled = !showing) { Text("Показать ещё раз") }
 }

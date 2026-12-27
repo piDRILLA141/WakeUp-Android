@@ -17,6 +17,21 @@ class MissionVolumeTest {
     private fun progress(r: AlarmRun, ms: Long) =
         MissionVolume.transition(r, WakeMachine.progress(r, r.version, ms), ms, boot)
 
+    @Test fun partialEvidenceIsNormalizedAndCannotComeFromMathOrTheCamera() {
+        val phrase = PrivateAlarm(phrase = "Утро ёлка")
+        val text = MissionSpec(MissionKind.TEXT)
+        assertEquals(6, Missions.correctPrefix(text, 0, phrase, "Утро е\u0308т"))
+        assertEquals(2, Missions.correctPrefix(text, 0, phrase, "Уткро"))
+        assertEquals(0, Missions.correctPrefix(text, 0, null, "Утро"))
+        for (kind in MissionKind.entries - setOf(MissionKind.TEXT, MissionKind.MEMORY)) {
+            assertEquals(0, Missions.correctPrefix(MissionSpec(kind), 0, phrase, "1234"))
+        }
+        val spec = MissionSpec(MissionKind.MEMORY, grid = 4)
+        val seed = (0..1000).first { Missions.memory(it, 4, 4).first() == 10 }
+        assertEquals(0, Missions.correctPrefix(spec, seed, null, "1"))
+        assertEquals(1, Missions.correctPrefix(spec, seed, null, "10,18"))
+    }
+
     @Test fun exactCurveAndUserLimit() {
         val r = start()
         for ((ms, gain) in listOf(0L to .25f, 10_000L to .25f, 15_000L to .5f,

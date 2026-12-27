@@ -88,6 +88,12 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
             } finally { confirming.value = null }
         }
     }
+    fun partial(run: AlarmRun, profile: PrivateAlarm?, value: String) {
+        if (!run.plan.duckDuringMission || !run.plan.restoreVolumeOnIdle) return
+        val length = Missions.correctPrefix(run.mission, Missions.challengeSeed(run), profile, value)
+        if (length > (run.duck?.bestPrefix ?: 0)) action(run.id) { app.engine.recordPrefix(run, length) }
+    }
+
     fun answer(id:String,token:Int,value:String)=action(id) {
         val snapshot=app.runtime.dao().run(id)?.model()?:return@action
         val private=app.engine.profile(snapshot.plan.privateKey)
@@ -103,7 +109,8 @@ class RingingViewModel(application: Application):AndroidViewModel(application) {
     }
     fun movement(origin: AlarmRun, count: Int) = action(origin.id) {
         app.engine.update(origin.id) { run, time ->
-            if (run.state != RunState.MISSION_RUNNING || run.missionIndex != origin.missionIndex ||
+            if (count <= 0 || run.state != RunState.MISSION_RUNNING || run.missionIndex != origin.missionIndex ||
+                run.mission.kind !in setOf(MissionKind.SHAKE, MissionKind.STEPS) ||
                 run.ringKey != origin.ringKey || run.mission.kind != origin.mission.kind) return@update run
             var next = run
             repeat(count.coerceIn(1, 20)) {
