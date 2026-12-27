@@ -3,6 +3,13 @@ set -euo pipefail
 api_level="${1:?Android API level required}"
 [[ "$api_level" =~ ^[0-9]+$ ]]
 image="system-images;android-${api_level};google_apis;x86_64"
+if [[ "$api_level" == 37 ]]; then
+  available="$(sdkmanager --list)"
+  for platform in 37.0 37; do
+    image="system-images;android-${platform};google_apis;x86_64"
+    if grep -Fq "$image " <<< "$available"; then break; fi
+  done
+fi
 avd="podyom-api${api_level}"
 sdkmanager emulator "$image"
 export ANDROID_AVD_HOME="$RUNNER_TEMP/podyom-avd"
@@ -30,11 +37,18 @@ if [[ "$api_level" == 30 ]]; then
   adb shell settings put system font_scale 1.35
   adb shell wm size 720x1280
   adb shell wm density 320
-elif [[ "$api_level" == 36 ]]; then
+elif [[ "$api_level" == 36 || "$api_level" == 37 ]]; then
   adb shell wm size 864x1920
   adb shell wm density 320
 fi
 output="app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected"
+if [[ -n "${PODYOM_TRIAL_DIR:-}" ]]; then
+  mkdir -p "app/build/instrumentation-api$api_level"
+  adb install -r "$PODYOM_MAIN_APK"
+  adb install -r "$PODYOM_TRIAL_DIR"/Podyom-*-trial.apk
+  adb shell pm list packages -U ru.podyom | tee "app/build/instrumentation-api$api_level/packages.txt"
+  test "$(grep -E '^package:ru\.podyom(\.trial)? uid:' "app/build/instrumentation-api$api_level/packages.txt" | cut -d: -f3 | sort -u | wc -l)" = 2
+fi
 gradle_status=0
 ./gradlew :app:connectedDebugAndroidTest --console=plain || gradle_status=$?
 if [[ -d app/build/outputs/androidTest-results/connected ]]; then
