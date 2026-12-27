@@ -219,3 +219,16 @@ Trial меняется между запусками и не гарантиру�
 загруженной системы. До установки пакетов проверяется стабильность SurfaceFlinger.
 См. [разбор ошибки avdmanager](https://github.com/scottlz0310/costcalc/blob/38bf225ef628bad9368434a4363e946269ead934/docs/api37-ci-investigation.md)
 и [условие в gfxstream](https://github.com/google/gfxstream/blob/f2a035a1d2cbc05f77c235b4ea6654f0c2610ae5/host/render_control.cpp#L468).
+
+## Установка на Android 17
+
+[Прогон 7d47ae4](https://github.com/piDRILLA141/WakeUp-Android/actions/runs/52177216014)
+подтвердил `target=android-0` в AVD. После исправления на `android-37.2`
+эмулятор загрузился. Оба APK установлены одновременно, система назначила UID
+10237 и 10238. Запустилась `ru.podyom.trial/ru.podyom.ui.MainActivity`, появилась
+отдельная база `/data/user_de/0/ru.podyom.trial/databases/runtime.db`.
+Затем 6 инструментальных тестов прошли, 10 остановились при инициализации
+тестового ввода. Прежняя транзитивная версия Espresso запрашивала удалённый
+в Android 17 метод `InputManager.getInstance()`. Для androidTest явно выбрана
+Espresso 3.7.0. Библиотека не входит в устанавливаемый APK. Ни один сценарий
+не исключён. Результаты после исправления см. в [PR №10](https://github.com/piDRILLA141/WakeUp-Android/pull/10).
