@@ -21,14 +21,10 @@ if [[ "$api_level" == 37 ]]; then
   # The default 320x640 AVD for 37.0 did not bring up adbd on the CI runner.
   # Both API 37.0 and 37.2 can abort in SurfaceFlinger's RegionSampling thread
   # (GoldfishMapper::readFromHost, hasReadColorBufferDma) before app installation.
-  # Use the non-DMA path for software rendering on this emulator only.
-  features="$("$ANDROID_HOME/emulator/emulator" -feature-list 2>&1 || true)"
-  printf '%s\n' "$features" | grep -Ei 'dma|directmem|readcolorbuffer|gfxstream|gralloc' || true
-  disable=-GLDMA,-GLDMA2
-  for feature in GLReadColorBufferDma ReadColorBufferDma ReadColorBufferDMA; do
-    if grep -qw "$feature" <<< "$features"; then disable+=",-$feature"; fi
-  done
-  graphics=(-gpu swiftshader -feature "$disable")
+  # gfxstream advertises readback DMA when GlDirectMem AND shared slots are
+  # available, independently of GLDMA/GLDMA2. Keep the normal Vulkan memory path.
+  # https://github.com/google/gfxstream/blob/f2a035a1d2cbc05f77c235b4ea6654f0c2610ae5/host/render_control.cpp#L468
+  graphics=(-gpu swiftshader -feature -HasSharedSlotsHostMemoryAllocator)
   hardware=(--device pixel_6)
   options=(-cores 2 -memory 3072 -partition-size 6144 -show-kernel)
   adb_timeout=300
