@@ -5,10 +5,9 @@ api_level="${1:?Android API level required}"
 image="system-images;android-${api_level};google_apis;x86_64"
 if [[ "$api_level" == 37 ]]; then
   available="$(sdkmanager --list)"
-  for platform in 37.0 37; do
-    image="system-images;android-${platform};google_apis;x86_64"
-    if grep -Fq "$image " <<< "$available"; then break; fi
-  done
+  image="$(awk '$1 ~ /^system-images;android-37([.][0-9]+)?;google_apis;x86_64$/ {print $1}' <<< "$available" | sort -Vu | tail -1)"
+  test -n "$image"
+  echo "Android 17 image $image"
 fi
 avd="podyom-api${api_level}"
 sdkmanager emulator "$image"
@@ -16,9 +15,13 @@ export ANDROID_AVD_HOME="$RUNNER_TEMP/podyom-avd"
 mkdir -p "$ANDROID_AVD_HOME"
 hardware=()
 options=()
+graphics=(-gpu software -feature -Vulkan)
 adb_timeout=150
 if [[ "$api_level" == 37 ]]; then
   # The default 320x640 AVD for 37.0 did not bring up adbd on the CI runner.
+  # SurfaceFlinger in the 37.0 image aborts in GoldfishMapper::readFromHost
+  # when the pre-37 Vulkan workaround is used. Keep Vulkan available here.
+  graphics=(-gpu swiftshader)
   hardware=(--device pixel_6)
   options=(-cores 2 -memory 3072 -partition-size 6144 -show-kernel)
   adb_timeout=300
@@ -35,7 +38,7 @@ fi
 "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx "$avd"
 "$ANDROID_HOME/emulator/emulator" -accel-check
 "$ANDROID_HOME/emulator/emulator" -avd "$avd" "${options[@]}" -no-window -no-audio -no-snapshot \
-  -gpu software -feature -Vulkan -no-boot-anim > "$RUNNER_TEMP/podyom-emulator-$api_level.log" 2>&1 &
+  "${graphics[@]}" -no-boot-anim > "$RUNNER_TEMP/podyom-emulator-$api_level.log" 2>&1 &
 emulator_pid=$!
 cleanup() {
   status=$?
