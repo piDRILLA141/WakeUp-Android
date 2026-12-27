@@ -62,17 +62,20 @@ class RingingHandoffDeviceTest {
                 compose.onAllNodes(isDialog()).assertCountEquals(0)
                 compose.onNodeWithText(begin).performScrollTo().performClick()
                 waitFor("Проверить")
+                compose.onNodeWithText("Ответ").performScrollTo().performTextReplacement("4363")
                 stale.send()
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 scenario.onActivity { assertSame(initial, it) }
                 compose.onNodeWithText("Проверить").assertExists()
                 compose.onAllNodesWithText(confirm).assertCountEquals(0)
                 scenario.recreate()
+                scenario.onActivity { assertNotSame(initial, it) }
                 waitFor("Проверить")
+                compose.onNode(hasSetTextAction()).assertTextContains("4363")
                 val mission = runBlocking { app.engine.snapshot().single { it.plan.id == plan.id } }
                 assertEquals(RunState.MISSION_RUNNING, mission.state)
                 val answer = Missions.math(Missions.challengeSeed(mission), mission.mission.difficulty).answer
-                compose.onNodeWithText("Ответ").performScrollTo().performTextReplacement(answer.toString())
+                compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement(answer.toString())
                 compose.onNodeWithText("Проверить").performScrollTo().performClick()
                 waitFor(confirm)
                 compose.onAllNodes(isDialog()).assertCountEquals(0)

@@ -94,6 +94,9 @@ class RingingHandoffTest {
             assertNull(manager.getNotification(previous.id, 43))
             compose.onNodeWithText(startButton).performClick()
             waitFor("Проверить")
+            val originalDuck = runBlocking { app.runtime.dao().run(active.id)!!.model().duck }
+            assertNotNull(originalDuck)
+            compose.onNodeWithText("Ответ").performTextReplacement("4363")
             activity.newIntent(stale)
             activity.newIntent(stale)
             waitFor("Проверить")
@@ -101,8 +104,10 @@ class RingingHandoffTest {
             activity.recreate()
             waitFor("Проверить")
             val task = runBlocking { app.runtime.dao().run(active.id)!!.model() }
+            compose.onNode(hasSetTextAction()).assertTextContains("4363")
+            assertEquals(originalDuck, task.duck)
             val answer = Missions.math(Missions.challengeSeed(task), task.mission.difficulty).answer.toString()
-            compose.onNodeWithText("Ответ").performTextReplacement(answer)
+            compose.onNode(hasSetTextAction()).performTextReplacement(answer)
             compose.onNodeWithText("Проверить").performScrollTo().performClick()
             waitFor(checkButton)
             compose.onNodeWithText("Проверить").assertDoesNotExist()

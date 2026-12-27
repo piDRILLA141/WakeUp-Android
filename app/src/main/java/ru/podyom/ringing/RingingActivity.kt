@@ -142,7 +142,8 @@ class RingingActivity : ComponentActivity() {
     private fun updateUnlockState() { unlocked = app.unlocked }
 
     private fun receive(intent: Intent, opened: Boolean) {
-        setIntent(intent)
+        // Keep the launch intent's identity stable for Android and lifecycle observers.
+        // The current route is separate and is restored from ringingRequest.
         request = intent
         wakeRoute = CheckRoute.from(intent)
         wakeRoute?.takeIf { opened && it.source == "notification" }
