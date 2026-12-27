@@ -480,7 +480,12 @@ private fun AlarmCard(
                     color = MaterialTheme.colorScheme.primary)
             }
             if (autoSkipToday) Text("Резервный сигнал на сегодня отменён", color = MaterialTheme.colorScheme.primary)
-            if (next != null) Text("Следующий звонок · ${date(next.eventAt)}", style = MaterialTheme.typography.bodySmall)
+            // The add button floats over the end of this line on compact screens at large font scales.
+            if (next != null) Text(
+                "Следующий звонок · ${date(next.eventAt)}",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(end = if (selecting) 0.dp else 48.dp),
+            )
             else if (skipDates.isNotEmpty() && plan.days.isEmpty()) Text("Единственное срабатывание пропущено", style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text((if (plan.quick) "Обычное подтверждение" else plan.missions.joinToString(" → ") { it.kind.title }) +

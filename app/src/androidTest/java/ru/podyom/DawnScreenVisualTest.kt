@@ -144,6 +144,11 @@ class DawnScreenVisualTest {
                             closeColor(bitmap.getPixel(seamX, geom.y(art.top) + 2), sky) &&
                             closeColor(bitmap.getPixel(sunX, sunY), sun)
                     }
+                    val dateText = "Следующий звонок ·"
+                    compose.onNodeWithTag("home-content").performScrollToNode(hasText(dateText, substring = true))
+                    val date = waitFor(compose.onNodeWithText(dateText, substring = true, useUnmergedTree = true))
+                    val create = waitFor(compose.onNodeWithContentDescription("Создать будильник"))
+                    assertTrue("The date must wrap before the floating add button", date.right <= create.left)
                 }
                 checkAlarmScreen(light, theme, check = false)
                 checkAlarmScreen(light, theme, check = true)
@@ -166,6 +171,7 @@ class DawnScreenVisualTest {
                 val label = waitFor(compose.onNodeWithTag("ringing-brand"))
                 val button = compose.onNodeWithText(if (check) "ДА, Я ПРОСНУЛСЯ" else "Начать задание")
                 val action = waitFor(button)
+                if (!check) compose.onNodeWithText("1 задание для бодрого старта").assertExists()
                 val geom = geometry(scenario, light)
                 val panel = waitFor(compose.onNodeWithTag("alarm-panel"))
                 val labelOffset = (label.top - panel.top) / geom.density

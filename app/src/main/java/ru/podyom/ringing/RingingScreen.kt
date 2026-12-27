@@ -89,7 +89,15 @@ import java.time.format.DateTimeFormatter
         }
         when(run.state) {
             RunState.RINGING,RunState.RE_RINGING -> {
-                Text(if(run.plan.quick) "Быстрый будильник · время вышло" else if(run.state==RunState.RE_RINGING) "Проверка осталась без ответа. Давай попробуем ещё раз." else "${run.plan.missions.size} заданий для бодрого старта")
+                Text(when {
+                    run.plan.quick -> "Быстрый будильник · время вышло"
+                    run.state == RunState.RE_RINGING -> "Проверка осталась без ответа. Давай попробуем ещё раз."
+                    else -> when (val count = run.plan.missions.size) {
+                        1 -> "1 задание для бодрого старта"
+                        in 2..4 -> "$count задания для бодрого старта"
+                        else -> "$count заданий для бодрого старта"
+                    }
+                })
                 if(run.plan.quick) Button(onClick={vm.dismissQuick(run)},modifier=Modifier.fillMaxWidth().heightIn(min=60.dp)) {Text("Выключить будильник")}
                 else Button(onClick={vm.start(run)},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {Text("Начать задание")}
             }
