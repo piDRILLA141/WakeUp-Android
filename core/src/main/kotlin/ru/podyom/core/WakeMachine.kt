@@ -32,6 +32,16 @@ object WakeMachine {
     }
     fun confirm(r: AlarmRun, now: Long, strictPassed: Boolean): AlarmRun {
         if (r.state != RunState.WAKE_CHECK_ACTIVE || now >= r.deadline || (r.plan.strictCheck && !strictPassed)) return r
+        return advanceCheck(r, now)
+    }
+
+    fun acceptProof(r: AlarmRun, now: Long, tick: Long, boot: Int): AlarmRun {
+        if (!SmartWake.canAccept(r, tick, boot)) return r
+        return advanceCheck(r.copy(automaticChecks = r.automaticChecks + 1, heldCheckMillis = null), now)
+    }
+
+    private fun advanceCheck(run: AlarmRun, now: Long): AlarmRun {
+        val r = run.copy(proof = null)
         return if (r.checkIndex + 1 < r.plan.checkCount) r.copy(state = RunState.WAITING_WAKE_CHECK,
             checkIndex = r.checkIndex + 1, deadline = 0, checkResumed = false, eventAt = now + r.plan.laterCheckSeconds * 1000L).changed(now)
         else r.copy(state = RunState.COMPLETED, deadline = 0).changed(now)

@@ -50,6 +50,7 @@ import kotlinx.serialization.Serializable
     val independent: Boolean = false,
     val groupId: String? = null,
     val restoreVolumeOnIdle: Boolean = true,
+    val smartCheck: Boolean = false,
 ) {
     fun validate() {
         require(id.isNotBlank() && privateKey.isNotBlank())
@@ -114,6 +115,9 @@ data class AlarmGroup(val id: String, val enabled: Boolean = true, val cancelBac
     val duck: MissionDuck? = null,
     val heldCheckMillis: Long? = null,
     val checkResumed: Boolean = false,
+    val missionSpan: MissionSpan? = null,
+    val proof: WakeProof? = null,
+    val automaticChecks: Int = 0,
 ) {
     val terminal get() = state == RunState.COMPLETED || state == RunState.CANCELLED || state == RunState.MISSED
     val sounding get() = state in setOf(RunState.RINGING, RunState.MISSION_RUNNING, RunState.RE_RINGING)

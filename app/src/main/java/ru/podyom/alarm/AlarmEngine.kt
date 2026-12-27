@@ -36,7 +36,10 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
                 ?.ringDeadlineElapsed ?: ringExpiresElapsed(next)
             anchored.copy(ringDeadlineElapsed = deadline, bootCount = currentBoot)
         } else anchored.copy(ringDeadlineElapsed = null)
-        dao.putRun(MissionVolume.transition(previous, stored, elapsed(), currentBoot).row())
+        val tick = elapsed()
+        val tracked = SmartWake.track(previous, MissionVolume.transition(previous, stored, tick, currentBoot),
+            tick, currentBoot)
+        dao.putRun(tracked.row())
         if (previous?.state != next.state || reason != next.state.name) {
             dao.event(EventRow(runId = next.id, at = now(), type = reason))
             val event = when (next.state) {
@@ -53,10 +56,34 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
             if (previous?.state == RunState.MISSION_RUNNING &&
                 next.state in setOf(RunState.WAITING_WAKE_CHECK, RunState.COMPLETED)) {
                 journal.recordInTransaction(TechnicalEvent.MISSION_COMPLETED, next)
+                considerEvidence(tracked, tick)
             }
             if (next.state == RunState.RE_RINGING) journal.recordInTransaction(TechnicalEvent.WAKE_CHECK_EXPIRED, next)
         }
     }
+    /** One later sequence can support only the closest related earlier check. No background tracking. */
+    private suspend fun considerEvidence(completed: AlarmRun, tick: Long) {
+        val ungrouped = app.settings.deduplicateEnabled()
+        val (candidate, evidence) = runs().mapNotNull { r ->
+            SmartWake.evidence(r, completed, currentBoot, zoneId(), ungrouped)?.let { r to it }
+        }.maxByOrNull { it.first.scheduledAt } ?: return
+        val withProof = candidate.copy(proof = evidence)
+        val result = WakeMachine.acceptProof(withProof, now(), tick, currentBoot)
+        if (result != withProof) {
+            recordAutomaticCheck(candidate, result)
+        } else if (candidate.state == RunState.WAITING_WAKE_CHECK) {
+            // The original AlarmManager delivery still owns the configured delay and version.
+            dao.putRun(withProof.row())
+        }
+    }
+
+    private fun proofAllowed(run: AlarmRun) = run.plan.groupId != null || app.settings.deduplicateEnabled()
+
+    private suspend fun recordAutomaticCheck(previous: AlarmRun, result: AlarmRun) {
+        put(previous, result, "WAKE_CHECK_AUTOMATIC")
+        app.journal.recordInTransaction(TechnicalEvent.WAKE_CHECK_AUTOMATIC, result)
+    }
+
     private fun replaces(older: AlarmRun, newer: AlarmRun, ungrouped: Boolean) =
         WakeSessions.replaces(older, newer, zoneId(), ungrouped)
 
@@ -612,6 +639,14 @@ class AlarmEngine(private val app: App, private val clock: () -> Long = System::
         val time = now()
         // An RTC alarm can arrive before TIME_SET after a forward clock jump.
         val aligned = alignEventToClock(run, time)
+        val tick = elapsed()
+        if (SmartWake.canAccept(aligned, tick, currentBoot) && proofAllowed(aligned)) {
+            commitThenReconcile(before) {
+                app.journal.recordInTransaction(TechnicalEvent.ALARM_DELIVERED, run)
+                recordAutomaticCheck(run, WakeMachine.acceptProof(aligned, time, tick, currentBoot))
+            }
+            return@withLock
+        }
         if (aligned.needsEvent && aligned.eventAt <= time &&
             CheckQueue.blocked(aligned, obstructionStart(before, time), time)) {
             // Settle even if the exact deadline beats the Activity or the service observer.

@@ -20,10 +20,10 @@ object WakeSessions {
             !inWindow(older.scheduledAt, newer.scheduledAt, zone)) return false
         // An already earned step, prefix or stage is never discarded on handoff.
         if (older.cycle > 0 || older.progress > 0 || older.missionIndex > 0 ||
-            (older.duck?.bestPrefix ?: 0) > 0 || older.plan.strictCheck) return false
+            (older.duck?.bestPrefix ?: 0) > 0 || older.plan.checkMode != WakeCheckMode.NORMAL) return false
         if (older.state in setOf(RunState.WAITING_WAKE_CHECK, RunState.WAKE_CHECK_ACTIVE)) {
             // Only a genuinely equivalent ordinary group check may be consolidated.
-            return older.plan.groupId != null && newer.plan.wakeCheck && !newer.plan.strictCheck &&
+            return older.plan.groupId != null && newer.plan.wakeCheck && newer.plan.checkMode == WakeCheckMode.NORMAL &&
                 older.plan.checkCount == 1 && newer.plan.checkCount == 1 &&
                 older.plan.wakeDelaySeconds == newer.plan.wakeDelaySeconds &&
                 older.plan.confirmSeconds == newer.plan.confirmSeconds
