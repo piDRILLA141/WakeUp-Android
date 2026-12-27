@@ -118,7 +118,13 @@ class RingingHandoffTest {
             // The busy button also loses its label, before Room has committed the answer.
             waitFor("Пробуждение подтверждено")
             val vm = ViewModelProvider(activity.get())[RingingViewModel::class.java]
-            compose.waitUntil(8_000) { vm.confirming.value == null }
+            // The final screen comes from Room. The command still reconciles notifications
+            // and resumes on Dispatchers.Main, which Robolectric pauses between UI actions.
+            compose.waitUntil(8_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                vm.confirming.value == null
+            }
+            assertEquals(previous.checkKey, vm.message.value?.check)
             compose.onAllNodesWithText(checkButton).assertCountEquals(0)
             for (id in listOf(previous.id, active.id)) {
                 assertEquals(RunState.COMPLETED, runBlocking { app.runtime.dao().run(id)!!.model().state })
